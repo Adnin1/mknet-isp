@@ -1,0 +1,22 @@
+# MK Net Zero-Trust Static Asset Protection
+# 1. Deny execution of scripts
+<FilesMatch "(?i)\.(php|phtml|php3|php4|php5|php7|php8|phps|pht|phar|cgi|pl|py|sh|bash)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Deny,Allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# 2. Explicitly permit legitimate web assets
+<FilesMatch "(?i)\.(jpg|jpeg|png|gif|webp|svg|css|js|ico|woff|woff2|ttf|eot|json|webmanifest)$">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Allow from all
+    </IfModule>
+</FilesMatch>

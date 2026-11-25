@@ -1,0 +1,43 @@
+# Environment and sensitive credentials
+.env
+.env.*
+!.env.example
+config/database.php
+config/services.php
+
+# Database & SQLite runtime storage (keep migrations/*.sql tracked)
+*.sqlite
+*.sqlite3
+*.db
+/*.sql
+storage/database/*.sqlite*
+storage/database/*.sql
+storage/database/*.sqlite-journal
+storage/database/*.sqlite-wal
+storage/database/*.sqlite-shm
+!migrations/*.sql
+
+# Backups & Git bundles
+*.bundle
+storage/backups/*
+!storage/backups/.gitkeep
+
+# Logs
+*.log
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Packaging archives
+*.zip
+
+# OS / Editor / Python cruft
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+*.tmp
+
+# PoE Evidence logs
+.antigravity-evidence/

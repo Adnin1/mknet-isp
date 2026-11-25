@@ -1,0 +1,113 @@
+# =========================================================================
+# MK Net ISP — Enterprise Production Nginx Configuration Blueprint
+# Target Architecture: Ubuntu 22.04 LTS / Debian 12 with PHP-FPM (8.2 / 8.3 / 8.4)
+# DocumentRoot: /var/www/mknet/public_html
+# Isolated Config: /var/www/mknet-config/database.php (Outside DocumentRoot)
+# =========================================================================
+
+# HTTP -> HTTPS Redirect
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mknet.lovestoblog.com isp.mknet.com.bd;
+    return 301 https://$host$request_uri;
+}
+
+# Production HTTPS Server
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name mknet.lovestoblog.com isp.mknet.com.bd;
+
+    root /var/www/mknet/public_html;
+    index index.php index.html;
+
+    # Cloudflare Full (Strict) SSL / Origin CA Certificate
+    ssl_certificate /etc/ssl/certs/mknet_origin_ca.pem;
+    ssl_certificate_key /etc/ssl/private/mknet_origin_ca.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_tickets off;
+
+    # Enterprise HTTP Security Headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(self), geolocation=()" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+
+    # Maximum client payload size (for secure document/avatar uploads)
+    client_max_body_size 10M;
+
+    # 1. Strict Denial of Hidden Files (.env, .git, .htaccess)
+    location ~ /\. {
+        deny all;
+        access_log off;
+        log_not_found off;
+        return 404;
+    }
+
+    # 2. Strict Denial of Internal & Operational Directories (Non-Public)
+    location ~* ^/(scripts|storage|migrations|config|includes)/ {
+        deny all;
+        access_log off;
+        log_not_found off;
+        return 404;
+    }
+
+    # 3. Strict Prevention of Script Execution in Uploads Directory
+    location ~* ^/uploads/.*\.php$ {
+        deny all;
+        access_log off;
+        log_not_found off;
+        return 404;
+    }
+
+    # 3b. Strict Prevention of Script/CGI/HTML/SVG Execution in Uploads Directory
+    location ~* ^/uploads/.*\.(phtml|phar|sh|py|cgi|pl|html|svg|xml|js|htaccess)$ {
+        deny all;
+        access_log off;
+        log_not_found off;
+        return 404;
+    }
+
+    # 4. Static Asset Caching with Clean Expiry
+    location ~* \.(jpg|jpeg|png|gif|svg|ico|webp|css|js|woff2|webmanifest|json)$ {
+        expires 30d;
+        add_header Cache-Control "public, no-transform";
+        try_files $uri =404;
+    }
+
+    # 5. Public Health Probe (No Cache)
+    location = /health.php {
+        include fastcgi_params;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    }
+
+    # 6. Primary Routing / Front Controller
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    # 7. FastCGI PHP Execution Handling
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_split_path_info ^(.+\.php)(/.+)$;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param PATH_INFO $fastcgi_path_info;
+        
+        # Production Timeout & Buffer Limits
+        fastcgi_read_timeout 60s;
+        fastcgi_buffer_size 128k;
+        fastcgi_buffers 4 256k;
+        fastcgi_busy_buffers_size 256k;
+    }
+}

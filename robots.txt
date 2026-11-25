@@ -1,0 +1,28 @@
+# MK Net ISP — Automated Search Engine Directives
+# Canonical Host: https://mknet.lovestoblog.com
+
+User-agent: *
+Allow: /
+Allow: /pages/
+Allow: /assets/
+Allow: /uploads/
+
+# Allow crawler to discover noindex directive on login page, disallow internal admin
+Allow: /admin/login.php
+Disallow: /admin/
+Disallow: /storage/
+Disallow: /includes/
+Disallow: /actions/
+Disallow: /api/
+Disallow: /scripts/
+Disallow: /cron/
+Disallow: /vendor/
+Disallow: /.agents/
+Disallow: /.git/
+
+# Disallow Private User & Payment State URLs
+Disallow: /pages/payment_redirect.php
+Disallow: /pages/payment_callback.php
+
+# Reference Canonical Sitemap
+Sitemap: https://mknet.lovestoblog.com/sitemap.xml
