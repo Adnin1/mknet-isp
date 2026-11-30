@@ -2,13 +2,11 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config.php';
-if (session_status() === PHP_SESSION_NONE) session_start();
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 
-if (!isset($_SESSION['admin_id'])) {
-  header("Location: login.php");
-  exit;
-}
-if (!in_array(strtolower((string)($_SESSION['admin_role'] ?? '')), ['superadmin', 'super_admin', 'admin'], true)) {
+$currentAdmin = AdminAuth::requireAdmin($pdo);
+$dbRole = strtolower(trim((string)($currentAdmin['role'] ?? '')));
+if (!in_array($dbRole, ['superadmin', 'admin'], true)) {
   http_response_code(403);
   die('Forbidden: Administrator role required to export backups.');
 }

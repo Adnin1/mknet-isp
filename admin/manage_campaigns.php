@@ -51,27 +51,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Fetch 6+1 campaign redemptions
-$stmtCamp = $pdo->query(
-    "SELECT cr.*, u.customer_id, u.name AS user_name, u.phone AS user_phone, i.amount AS invoice_amount
-     FROM campaign_redemptions cr
-     JOIN users u ON cr.user_id = u.id
-     LEFT JOIN invoices i ON cr.invoice_id = i.id
-     ORDER BY cr.id DESC LIMIT 50"
-);
-$campaignRedemptions = $stmtCamp->fetchAll(PDO::FETCH_ASSOC);
+// Fetch 6+1 campaign redemptions and referral rewards safely
+$campaignRedemptions = [];
+$referralRewards = [];
+try {
+    $stmtCamp = $pdo->query(
+        "SELECT cr.*, u.customer_id, u.name AS user_name, u.phone AS user_phone, i.amount AS invoice_amount
+         FROM campaign_redemptions cr
+         JOIN users u ON cr.user_id = u.id
+         LEFT JOIN invoices i ON cr.invoice_id = i.id
+         ORDER BY cr.id DESC LIMIT 50"
+    );
+    $campaignRedemptions = $stmtCamp->fetchAll(PDO::FETCH_ASSOC);
 
-// Fetch referral rewards
-$stmtRef = $pdo->query(
-    "SELECT rr.*,
-            u1.customer_id AS referrer_cid, u1.name AS referrer_name,
-            u2.customer_id AS referred_cid, u2.name AS referred_name
-     FROM referral_rewards rr
-     JOIN users u1 ON rr.referrer_user_id = u1.id
-     JOIN users u2 ON rr.referred_user_id = u2.id
-     ORDER BY rr.id DESC LIMIT 50"
-);
-$referralRewards = $stmtRef->fetchAll(PDO::FETCH_ASSOC);
+    $stmtRef = $pdo->query(
+        "SELECT rr.*,
+                u1.customer_id AS referrer_cid, u1.name AS referrer_name,
+                u2.customer_id AS referred_cid, u2.name AS referred_name
+         FROM referral_rewards rr
+         JOIN users u1 ON rr.referrer_user_id = u1.id
+         JOIN users u2 ON rr.referred_user_id = u2.id
+         ORDER BY rr.id DESC LIMIT 50"
+    );
+    $referralRewards = $stmtRef->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $error = $error ?: ('Campaign tables not initialized yet. Run System Updates -> Apply Migrations.');
+}
 
 $pageTitle = 'Campaigns & Referral Rewards Manager — MK Net Admin';
 include __DIR__ . '/header.php';

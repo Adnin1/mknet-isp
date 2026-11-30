@@ -37,25 +37,26 @@ document.addEventListener('DOMContentLoaded', function(){
     ids.forEach(id=>{
       const card = document.querySelector('.package-card[data-id="'+id+'"]');
       if(!card) return;
-      const name = card.querySelector('h3').textContent;
-      html += '<th style="border:1px solid rgba(255,255,255,0.04);padding:12px;background:rgba(255,255,255,0.02)">'+name+'</th>';
+      const name = card.querySelector('h3') ? card.querySelector('h3').textContent : ('Plan #' + id);
+      html += '<th style="border:1px solid rgba(148,163,184,0.25);padding:12px;">'+name+'</th>';
     });
     html += '</tr>';
     // speed row
     html += '<tr>';
     ids.forEach(id=>{
       const card = document.querySelector('.package-card[data-id="'+id+'"]');
-      const speed = card.querySelector('.speed').textContent;
-      html += '<td style="border:1px solid rgba(255,255,255,0.04);padding:12px">Speed: '+speed+'</td>';
+      const speedEl = card ? card.querySelector('.speed') : null;
+      const speed = speedEl ? speedEl.textContent : ((card?.dataset.speed || '') + ' Mbps');
+      html += '<td style="border:1px solid rgba(148,163,184,0.25);padding:12px">Speed: '+speed+'</td>';
     });
     html += '</tr>';
     // price row
     html += '<tr>';
     ids.forEach(id=>{
       const card = document.querySelector('.package-card[data-id="'+id+'"]');
-      const priceEl = card.querySelector('.price-now');
-      const price = priceEl ? priceEl.textContent : card.querySelector('.price-now')?.textContent || '';
-      html += '<td style="border:1px solid rgba(255,255,255,0.04);padding:12px">Price: '+price+'</td>';
+      const priceEl = card ? card.querySelector('.price-now') : null;
+      const price = priceEl ? priceEl.textContent : ('৳' + (card?.dataset.price || '0'));
+      html += '<td style="border:1px solid rgba(148,163,184,0.25);padding:12px">Price: '+price+'</td>';
     });
     html += '</tr></table></div>';
     compareArea.innerHTML = html;
@@ -63,10 +64,12 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   document.querySelectorAll('.modal-close').forEach(b=>b.addEventListener('click', ()=>compareModal.setAttribute('aria-hidden','true')));
 
-  // Calculator: update total when addons toggled
+  // Calculator: update total when addons toggled (only on cards with addon calculator)
   document.querySelectorAll('.package-card').forEach(card=>{
-    const base = parseFloat(card.querySelector('.add-to-cart').dataset.base) || 0;
+    const addBtn = card.querySelector('.add-to-cart');
     const totalEl = card.querySelector('.calc-total');
+    if (!addBtn || !totalEl) return;
+    const base = parseFloat(addBtn.dataset.base) || 0;
     const checkboxes = card.querySelectorAll('.addon-checkbox');
     function recalc(){
       let total = base;
@@ -80,12 +83,13 @@ document.addEventListener('DOMContentLoaded', function(){
   });
 
   // Add-to-cart redirect with addons
+  const baseUrl = (window.MKNET_BASE_URL || '').replace(/\/+$/, '');
   document.querySelectorAll('.add-to-cart').forEach(btn=>{
     btn.addEventListener('click', function(){
       const packageId = this.dataset.package;
       const card = document.querySelector('.package-card[data-id="'+packageId+'"]');
-      const addonIds = Array.from(card.querySelectorAll('.addon-checkbox:checked')).map(i=>i.dataset.id);
-      const url = "/pages/checkout.php?package_id="+encodeURIComponent(packageId)+(addonIds.length?('&addons='+encodeURIComponent(addonIds.join(','))):'');
+      const addonIds = card ? Array.from(card.querySelectorAll('.addon-checkbox:checked')).map(i=>i.dataset.id) : [];
+      const url = baseUrl + "/pages/checkout.php?package_id="+encodeURIComponent(packageId)+(addonIds.length?('&addons='+encodeURIComponent(addonIds.join(','))):'');
       window.location.href = url;
     });
   });

@@ -94,12 +94,14 @@ include __DIR__ . '/includes/header.php';
         <span class="status-dot"></span> BDIX Direct: <span style="color: #34d399;">2.4 ms (Target)</span>
       </div>
 
-      <div class="telemetry-chip chip-bottom-left" style="position: absolute; bottom: 16px; left: 8px; z-index: 2; background: rgba(14, 19, 31, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); padding: 6px 14px; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #ffffff; box-shadow: var(--shadow-subtle);">
-        <i class="fa-solid fa-shield-halved" style="color: #6366f1; font-size: 0.75rem;"></i> Optical Loss: <span style="color: #f8fafc;">0.00 dB (Line Spec)</span>
-      </div>
+      <div style="position: absolute; bottom: 12px; left: 8px; right: 8px; z-index: 2; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;">
+        <div class="telemetry-chip chip-bottom-left" style="background: rgba(14, 19, 31, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #ffffff; box-shadow: var(--shadow-subtle);">
+          <i class="fa-solid fa-shield-halved" style="color: #6366f1; font-size: 0.75rem;"></i> Optical Loss: <span style="color: #f8fafc;">0.00 dB (Line Spec)</span>
+        </div>
 
-      <div class="telemetry-chip chip-bottom-right" style="position: absolute; bottom: 16px; right: 8px; z-index: 2; background: rgba(14, 19, 31, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); padding: 6px 14px; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: #ffffff; box-shadow: var(--shadow-subtle);">
-        <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 0.75rem;"></i> Core SLA: <span style="color: #34d399;">99.98% (Design Target)</span>
+        <div class="telemetry-chip chip-bottom-right" style="background: rgba(14, 19, 31, 0.85); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); padding: 6px 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #ffffff; box-shadow: var(--shadow-subtle);">
+          <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 0.75rem;"></i> Core SLA: <span style="color: #34d399;">99.98% (Design Target)</span>
+        </div>
       </div>
     </div>
 

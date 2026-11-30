@@ -11,6 +11,14 @@
   --radius:12px;
   --shadow: 0 8px 24px rgba(2,6,23,0.6);
 }
+body.light-mode{
+  --bg:#f8fafc;
+  --card:#ffffff;
+  --muted:#475569;
+  --text:#0f172a;
+  --glass: rgba(15,23,42,0.03);
+  --shadow: 0 8px 24px rgba(15,23,42,0.08);
+}
 
 *{box-sizing:border-box}
 body{font-family:Inter, "Segoe UI", Roboto, system-ui, Arial, sans-serif; font-size:16px; line-height:1.5; color:var(--text); background:var(--bg); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale}

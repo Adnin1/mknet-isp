@@ -1,12 +1,8 @@
 <?php
 require_once __DIR__ . '/../config.php';
-if (session_status() === PHP_SESSION_NONE) session_start();
-if(!isset($_SESSION['admin_id'])){ header("Location: login.php"); exit; }
-$adminRole = strtolower((string)($_SESSION['admin_role'] ?? ''));
-if (!in_array($adminRole, ['superadmin', 'super_admin'], true)) {
-    http_response_code(403);
-    die("Forbidden: Superadmin role required to access system updates.");
-}
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
+
+$currentAdmin = AdminAuth::requireSuperadmin($pdo);
 
 $log = [];
 
@@ -33,8 +29,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apply_migrations'])) 
     }
 }
 
-$rawApplied = $pdo->query("SELECT COALESCE(filename, CONCAT(version, '.sql')) as fname, applied_at FROM schema_migrations ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
-$appliedRows = is_array($rawApplied) ? $rawApplied : [];
+$appliedRows = [];
+try {
+    $rows = $pdo->query("SELECT * FROM schema_migrations")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as $r) {
+        $fn = $r['filename'] ?? ($r['migration'] ?? (isset($r['version']) ? $r['version'] . '.sql' : ''));
+        if ($fn !== '') {
+            $appliedRows[$fn] = $r['applied_at'] ?? ($r['executed_at'] ?? '');
+        }
+    }
+} catch (Throwable $e) {
+    $log[] = ['error', 'schema_migrations table not initialized yet. Click Apply Pending Migrations below.'];
+}
 $allFiles = glob(__DIR__ . '/../migrations/*.sql');
 sort($allFiles);
 $pending = array_filter($allFiles, fn($f) => !isset($appliedRows[basename($f)]));

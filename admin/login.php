@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../config.php';
-require_once __DIR__ . '/../includes/RateLimiter.php';
-session_start();
+require_once __DIR__ . '/../includes/lib/AdminPasswordPolicy.php';
+if (session_status() === PHP_SESSION_NONE) session_start();
+
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Referrer-Policy: no-referrer');
 
 // If already logged in, redirect to dashboard
 if (isset($_SESSION['admin_id'])) {
@@ -28,9 +31,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = "Please provide both username and password.";
         } else {
             // Check persistent rate limiting (IP and Account)
-            $rateCheck = RateLimiter::check($pdo, $username);
-            if (!$rateCheck['allowed']) {
-                $error = $rateCheck['reason'];
+            $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $rateKey = $ip . '|' . strtolower($username);
+            if (!AdminPasswordPolicy::checkPersistentRateLimit($pdo, 'admin_login', $rateKey, 5, 900)) {
+                $error = "Too many failed login attempts. Please try again later.";
             } else {
                 // Fetch admin user from DB using prepared statement
                 $stmt = $pdo->prepare("SELECT * FROM admins WHERE username = ? OR email = ? LIMIT 1");
@@ -66,19 +70,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         app_log('security', "Concurrent reset detected during session creation for admin ID {$admin['id']}", [
                             'admin_id' => $admin['id']
                         ]);
-                        RateLimiter::recordFailure($pdo, $username);
+                        AdminPasswordPolicy::recordRateLimitAttempt($pdo, 'admin_login', $rateKey, 900);
                         usleep(100000);
                         $error = "Invalid username or password!";
                     } else {
-                        // Clear failed login attempts on success
-                        RateLimiter::clear($pdo, $username);
-
                         // Prevent session fixation
                         session_regenerate_id(true);
-                        $_SESSION['admin_id'] = $admin['id'] ?? 1;
-                        $_SESSION['admin_username'] = $admin['username'] ?? 'admin';
-                        $_SESSION['admin_name'] = $admin['username'] ?? 'Super Admin';
-                        $_SESSION['admin_role'] = $admin['role'] ?? 'superadmin';
+                        $nowTs = time();
+                        $_SESSION['admin_id'] = (int)$admin['id'];
+                        $_SESSION['admin_username'] = (string)$admin['username'];
+                        $_SESSION['admin_name'] = (string)$admin['username'];
+                        $_SESSION['admin_role'] = (string)($admin['role'] ?? 'admin');
+                        $_SESSION['admin_auth_at'] = $nowTs;
+                        $_SESSION['admin_last_active'] = $nowTs;
+                        $_SESSION['admin_pw_ver'] = hash('sha256', (string)$freshHash);
                         $_SESSION['theme'] = $admin['theme_preference'] ?? 'dark';
 
                         // Store credential signature for post-login revocation defense (Scenario C)
@@ -91,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         exit;
                     }
                 } else {
-                    RateLimiter::recordFailure($pdo, $username);
+                    AdminPasswordPolicy::recordRateLimitAttempt($pdo, 'admin_login', $rateKey, 900);
                     usleep(100000);
                     if (empty($error)) {
                         $error = "Invalid username or password!";
@@ -116,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <meta property="og:type" content="website">
   <title>Admin Control Center Login — MK Net ISP</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="<?= base_url('admin/style.css?v=20261110-responsive-01') ?>">
+  <link rel="stylesheet" href="<?= function_exists('base_url') ? base_url('admin/style.css?v=20261110-responsive-01') : 'style.css?v=20261110-responsive-01' ?>">
   <style>
     body {
       margin: 0;

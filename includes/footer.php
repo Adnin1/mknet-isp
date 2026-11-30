@@ -139,6 +139,5 @@
   <button id="pwaInstallBtn" onclick="installMkNetApp()" style="display:none;position:fixed;bottom:16px;right:16px;z-index:999;background:#2e7dff;color:#fff;border:none;padding:10px 16px;border-radius:24px;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer;">📲 Install App</button>
 
   <?php include __DIR__ . '/voice_widget.php'; ?>
-  <script src="<?= base_url('assets/js/dribbble-3d-motion.js') ?>"></script>
   </body>
 </html>

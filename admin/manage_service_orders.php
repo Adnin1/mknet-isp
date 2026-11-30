@@ -141,18 +141,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Fetch all orders with user and job details
-$stmt = $pdo->query(
-    "SELECT so.*,
-            u.customer_id, u.name AS user_name, u.phone AS user_phone, u.email AS user_email, u.service_status AS user_service_status,
-            p.name AS package_name, p.speed_mbps,
-            ij.id AS job_id, ij.technician_name, ij.scheduled_at, ij.completed_at, ij.status AS job_status, ij.onu_serial, ij.router_serial
-     FROM service_orders so
-     JOIN users u ON so.user_id = u.id
-     LEFT JOIN packages p ON so.package_id = p.id
-     LEFT JOIN installation_jobs ij ON ij.service_order_id = so.id
-     ORDER BY so.id DESC LIMIT 100"
-);
-$orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$orders = [];
+try {
+    $stmt = $pdo->query(
+        "SELECT so.*,
+                u.customer_id, u.name AS user_name, u.phone AS user_phone, u.email AS user_email, u.service_status AS user_service_status,
+                p.name AS package_name, p.speed_mbps,
+                ij.id AS job_id, ij.technician_name, ij.scheduled_at, ij.completed_at, ij.status AS job_status, ij.onu_serial, ij.router_serial
+         FROM service_orders so
+         JOIN users u ON so.user_id = u.id
+         LEFT JOIN packages p ON so.package_id = p.id
+         LEFT JOIN installation_jobs ij ON ij.service_order_id = so.id
+         ORDER BY so.id DESC LIMIT 100"
+    );
+    $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $eOrd) {
+    $error = $error ?: 'Service orders / installation tables are not initialized in the database yet.';
+}
 
 // Fetch subscriber appointments
 $appointments = [];

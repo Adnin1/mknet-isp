@@ -1,9 +1,10 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 error_reporting(E_ALL & ~E_NOTICE & ~E_WARNING & ~E_DEPRECATED);
 ini_set('display_errors', '0');
 
-if (session_status() === PHP_SESSION_NONE) session_start();
+$currentAdmin = $currentAdmin ?? AdminAuth::requireAdmin($pdo);
 
 // Invalidate session if admin password was reset or changed after session was issued (Scenario C)
 if (!empty($_SESSION['admin_id']) && !empty($_SESSION['admin_hash_sig'])) {
@@ -20,7 +21,7 @@ if (!empty($_SESSION['admin_id']) && !empty($_SESSION['admin_hash_sig'])) {
     } catch (Throwable $eSig) {}
 }
 
-$adminName = $_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin';
+$adminName = (string)($currentAdmin['username'] ?? ($_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin'));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -31,18 +32,18 @@ $adminName = $_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin';
   <meta name="description" content="MK Net ISP Administrative Portal - Internal Control Center">
   <title>MK Net ISP — Admin Panel Control Center</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="<?= base_url('admin/style.css?v=20261110-responsive-01') ?>">
+  <link rel="stylesheet" href="<?= base_url('admin/style.css?v=20261126-05') ?>">
   <style>
-    /* Responsive layout fallback */
-    body { margin: 0; background: #090d16; color: #f8fafc; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; display: flex; min-height: 100vh; }
+    /* Critical layout shell */
+    body { margin: 0; background: #0b0f17; color: #f1f5f9; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif; display: flex; min-height: 100vh; }
     .admin-layout { display: flex; width: 100%; min-height: 100vh; }
-    .admin-main-wrapper { flex: 1; margin-left: 260px; display: flex; flex-direction: column; min-height: 100vh; transition: all 0.3s ease; }
+    .admin-main-wrapper { flex: 1; margin-left: 260px; display: flex; flex-direction: column; min-height: 100vh; transition: margin-left 0.2s ease; }
     @media (max-width: 992px) {
       .admin-main-wrapper { margin-left: 0; width: 100%; max-width: 100%; }
       .sidebar { transform: translateX(-100%); }
       .sidebar.active { transform: translateX(0); }
     }
-    .top-navbar { height: 70px; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255, 255, 255, 0.1); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; position: sticky; top: 0; z-index: 90; }
+    .top-navbar { height: 64px; background: #111827; border-bottom: 1px solid rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; position: sticky; top: 0; z-index: 90; }
   </style>
 </head>
 <body>
@@ -55,27 +56,30 @@ $adminName = $_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin';
 <div class="admin-main-wrapper">
   <!-- Top Navigation Header -->
   <header class="top-navbar">
-    <div style="display: flex; align-items: center; gap: 16px;">
-      <button id="menuBtn" type="button" aria-controls="mknetAdminSidebar" aria-expanded="false" style="background: rgba(99,102,241,0.2); border: 1px solid rgba(99,102,241,0.4); color: #a5b4fc; padding: 8px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 1rem; display: flex; align-items: center; gap: 8px;">
-        <i class="fa-solid fa-bars"></i> Menu
+    <div style="display: flex; align-items: center; gap: 14px;">
+      <button id="menuBtn" type="button" aria-controls="mknetAdminSidebar" aria-expanded="false" class="adm-nav-btn">
+        <i class="fa-solid fa-bars"></i> <span>Menu</span>
       </button>
-      <h2 style="margin: 0; font-size: 1.2rem; color: #fff; font-weight: 800;">MK Net ISP Admin Engine</h2>
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <h2 style="margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em;">MK Net Console</h2>
+        <span class="adm-env-pill">NOC</span>
+      </div>
     </div>
 
-    <div style="display: flex; align-items: center; gap: 16px;">
-      <button id="darkModeBtn" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.85rem;">
-        🌙 Dark Mode
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <button id="darkModeBtn" type="button" class="adm-nav-btn">
+        <i class="fa-solid fa-moon"></i> <span>Dark</span>
       </button>
 
-      <div style="display: flex; align-items: center; gap: 10px; background: rgba(30,41,59,0.8); border: 1px solid rgba(255,255,255,0.1); padding: 6px 14px; border-radius: 30px;">
-        <div style="width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #8b5cf6); display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; font-size: 0.85rem;">
+      <div class="adm-user-chip">
+        <div class="adm-user-avatar">
           <?= strtoupper(substr($adminName, 0, 1)) ?>
         </div>
-        <span style="font-weight: 700; font-size: 0.88rem; color: #fff;"><?= h($adminName) ?></span>
+        <span style="font-weight: 600; font-size: 0.85rem;"><?= h($adminName) ?></span>
       </div>
 
-      <a href="logout.php" style="color: #fca5a5; font-size: 1.1rem; text-decoration: none; padding: 6px; border-radius: 6px; background: rgba(239,68,68,0.15);" title="Logout">
-        <i class="fa-solid fa-power-off"></i>
+      <a href="logout.php" class="adm-logout-btn" title="Logout" aria-label="Logout">
+        <i class="fa-solid fa-arrow-right-from-bracket"></i>
       </a>
     </div>
   </header>
@@ -91,14 +95,23 @@ $adminName = $_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin';
 
   function setSidebarOpen(open) {
     if (!sidebar) return;
-    sidebar.classList.toggle('active', open);
-    document.body.classList.toggle('sidebar-open', open && window.matchMedia('(max-width: 992px)').matches);
+    var isMobile = window.matchMedia('(max-width: 992px)').matches;
+    if (isMobile) {
+      sidebar.classList.toggle('active', open);
+      document.body.classList.toggle('sidebar-open', open);
+    } else {
+      document.body.classList.toggle('sidebar-collapsed', !open);
+    }
     if (menuBtn) menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   if (menuBtn && sidebar) {
     menuBtn.addEventListener('click', function() {
-      setSidebarOpen(!sidebar.classList.contains('active'));
+      var isMobile = window.matchMedia('(max-width: 992px)').matches;
+      var currentlyOpen = isMobile
+        ? sidebar.classList.contains('active')
+        : !document.body.classList.contains('sidebar-collapsed');
+      setSidebarOpen(!currentlyOpen);
     });
     if (backdrop) backdrop.addEventListener('click', function() { setSidebarOpen(false); });
     sidebar.addEventListener('click', function(event) {
@@ -119,10 +132,10 @@ $adminName = $_SESSION['admin_name'] ?? $_SESSION['admin_user'] ?? 'Admin';
   function setAdminTheme(theme) {
     if (theme === 'light') {
       document.body.classList.add('light-mode');
-      if (darkBtn) darkBtn.innerHTML = '☀️ Light Mode';
+      if (darkBtn) darkBtn.innerHTML = '<i class="fa-solid fa-sun"></i> <span>Light</span>';
     } else {
       document.body.classList.remove('light-mode');
-      if (darkBtn) darkBtn.innerHTML = '🌙 Dark Mode';
+      if (darkBtn) darkBtn.innerHTML = '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
     }
   }
 

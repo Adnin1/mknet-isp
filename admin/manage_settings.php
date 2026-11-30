@@ -9,11 +9,17 @@ if (!isset($_SESSION['admin_id'])) { header("Location: login.php"); exit; }
 $message = '';
 $messageType = '';
 
-// Fetch settings row
-$settings = $pdo->query("SELECT * FROM settings ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-if (!$settings) {
-    $pdo->exec("INSERT INTO settings (site_name, hotline, email, address, bkash_number, nagad_number) VALUES ('MK Net ISP', 'Online Helpdesk (9 AM – 10 PM)', 'support@mknet.lovestoblog.com', 'Dhaka, Bangladesh', '01700000000', '01700000000')");
+// Fetch settings row safely
+$settings = [];
+try {
     $settings = $pdo->query("SELECT * FROM settings ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+    if (!$settings) {
+        $pdo->exec("INSERT INTO settings (site_name, hotline, email, address, bkash_number, nagad_number) VALUES ('MK Net ISP', 'Online Helpdesk (9 AM – 10 PM)', 'support@mknet.lovestoblog.com', 'Dhaka, Bangladesh', '01700000000', '01700000000')");
+        $settings = $pdo->query("SELECT * FROM settings ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+    }
+} catch (Throwable $e) {
+    $message = 'Settings table not initialized yet. Run System Updates -> Apply Migrations.';
+    $messageType = 'error';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_settings'])) {

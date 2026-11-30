@@ -118,6 +118,14 @@
 #mknetAssistantInput:focus { outline:none; border-color:#6366f1; }
 #mknetAssistantMic, #mknetAssistantSend { background:#6366f1; border:none; color:#fff; border-radius:12px; width:44px; height:44px; cursor:pointer; font-size:16px; display:flex; align-items:center; justify-content:center; transition:all 0.2s ease; touch-action: manipulation; }
 #mknetAssistantMic:hover, #mknetAssistantSend:hover { background:#4f46e5; }
+body.light-mode #mknetAssistantPanel { background:#ffffff; color:#0f172a; border-color:rgba(15,23,42,0.14); box-shadow:0 20px 50px rgba(15,23,42,0.18); }
+body.light-mode #mknetAssistantHead, body.light-mode #mknetAssistantHead strong { color:#ffffff !important; }
+body.light-mode #mknetQuickActions { background:#f8fafc; border-bottom-color:rgba(15,23,42,0.08); }
+body.light-mode .mknet-chip { background:rgba(99,102,241,0.1); border-color:rgba(99,102,241,0.28); color:#4338ca; }
+body.light-mode .mknet-chip:hover { background:rgba(99,102,241,0.22); color:#312e81; }
+body.light-mode .mknet-msg-bot { background:#f1f5f9; color:#0f172a; border-color:rgba(15,23,42,0.08); }
+body.light-mode #mknetAssistantForm { background:#f8fafc; border-top-color:rgba(15,23,42,0.08); }
+body.light-mode #mknetAssistantInput { background:#ffffff; color:#0f172a; border-color:#cbd5e1; }
 #mknetAssistantMic.listening { background:#ef4444; animation: mknetBadgePulse 1s infinite; }
 
 @media (max-width: 480px) {
@@ -236,7 +244,7 @@
     });
 
     // Action Pills — non-disruptive, clickable inside chat
-    var baseUrl = window.MKNET_BASE_URL || (location.pathname.startsWith('/mknet') ? '/mknet' : '');
+    var baseUrl = (window.MKNET_BASE_URL || (location.pathname.startsWith('/mknet') ? '/mknet' : '')).replace(/\/+$/, '');
     safe = safe.replace(/\[ACTION:PAY_BILL\]/g, '<div style="margin-top:8px;"><a href="' + baseUrl + '/pages/paybill.php" class="mknet-chat-action-btn">💳 Pay Bill Online</a></div>');
     safe = safe.replace(/\[ACTION:PACKAGES\]/g, '<div style="margin-top:8px;"><a href="' + baseUrl + '/pages/packages.php" class="mknet-chat-action-btn">🚀 View Packages</a></div>');
     safe = safe.replace(/\[ACTION:OPEN_TICKET\]/g, '<div style="margin-top:8px;"><a href="' + baseUrl + '/pages/tickets.php" class="mknet-chat-action-btn">🎫 Open Support Ticket</a></div>');
@@ -256,131 +264,44 @@
     log.scrollTop = log.scrollHeight;
   }
 
-  // Client-Side Safe Fallback (Honest, verified information; 0 fake numbers)
+  // Client-Side Safe Fallback (Concise, zero-garbage; mirrors RuleBasedFallback)
   function getClientFallbackAnswer(msg) {
     var m = (msg || '').toLowerCase().trim();
-    var isBn = /[\u0980-\u09FF]/.test(m) || /\b(kemon|aso|achen|koto|taka|dam|line|bikas|bikash|nagad|amar|wifi|pasword|pabe|nai|slow|thik|dhonnobad|khobor|bhalo|sathe|jevabe|chat|bujhte|bujhe|kortechi|kori|bhabe|bujhbe|shomossha|cholche|choltese|kivabe|korbo|lagbe|ache|keno|kothay|barabo|nite|chai|dibo|hobe)\b/i.test(m);
+    var isBn = /[\u0980-\u09FF]/.test(m) || /\b(kemon|aso|achen|koto|taka|dam|line|bikas|bikash|nagad|amar|wifi|pasword|pabe|nai|thik|dhonnobad|khobor|bhalo|shomossha|cholche|choltese|kivabe|korbo|lagbe|ache|keno|kothay|barabo|nite|chai|dibo|hobe|aste|kom)\b/i.test(m);
 
-    // 1. Critical Line Faults & Optical Fiber Issues
-    if (/\b(cholche na|choltese na|chole na|kaj korche na|kaj kore na|line nai|net nai|internet nai|no internet|offline|disconnected|connection lost|red light|los|los light|laal bati|lal bati|red blinking|pon off|pon light nai|pon nai|signal loss)\b/i.test(m) || /(চলতেছে না|চলছে না|কাজ করে না|কাজ করতেছে না|লাইন নাই|নেট নাই|লাল বাতি|এলওএস|পিওএন নাই)/u.test(m)) {
+    if (/\b(slow|lag|latency|ping|buffering|buffer|speed kom|speed nai|aste|pubg|free fire|gaming)\b/i.test(m) || /(স্লো|ল্যাগ|পিং|বাফারিং|স্পিড কম|ধীরগতি)/u.test(m)) {
       return (isBn
-        ? "🛠️ **এমকে নেট কারিগরি লাইন ডায়াগনস্টিক নির্দেশিকা:**\n" +
-          "১. **ONU ডিভাইসের লাইট চেক:**\n" +
-          "   • **LOS লাল বাতি জ্বললে/ব্লিঙ্ক করলে:** ফাইবার কেবলে সিগন্যাল বিঘ্নিত হয়েছে।\n" +
-          "   • **PON লাইট নিভে থাকলে:** অপটিক্যাল সংযোগ ড্রপ করেছে।\n" +
-          "২. **প্রাথমিক সমাধান:**\n" +
-          "   • ওএনইউ ও Wi-Fi রাউটারের পাওয়ার এডাপ্টার ৩০ সেকেন্ড খুলে পুনরায় প্লাগ-ইন করুন।\n" +
-          "   • হলুদ ফাইবার প্যাচকর্ডটি আলতো করে চেপে নিশ্চিত করুন।\n" +
-          "৩. সমস্যা না মিটলে আমাদের [সাপোর্ট টিকেট](pages/tickets.php)-এ বিস্তারিত জানান।"
-        : "🛠️ **MK Net Technical Line Diagnostic Guide:**\n" +
-          "1. **Inspect ONU Indicator Lights:**\n" +
-          "   • **LOS Red Light Blinking:** Optical fiber signal disruption.\n" +
-          "   • **PON Light Off:** Link down from central distribution.\n" +
-          "2. **Troubleshooting Steps:**\n" +
-          "   • Power-cycle both ONU and Wi-Fi router for 30 seconds.\n" +
-          "   • Reseat the yellow fiber patch cord securely into the ONU port.\n" +
-          "3. If the fault persists, log a ticket via [Support Tickets](pages/tickets.php).") + " [ACTION:OPEN_TICKET]";
+        ? "⚡ রাউটারের **5 GHz** ব্যান্ড ব্যবহার করুন, ONU/রাউটার ৩০ সেকেন্ড রিস্টার্ট দিন অথবা Cat6 LAN কেবল ব্যবহার করুন। লাইভ স্পিড দেখুন [Speed Test](pages/speedtest.php)-এ!"
+        : "⚡ Switch to **5 GHz Wi-Fi**, restart your ONU/router for 30s, or test via Cat6 LAN on [Speed Test](pages/speedtest.php). Upgrading to 50–100 Mbps also cuts lag!") + " [ACTION:SPEEDTEST]";
     }
-
-    // 2. Slow Speed, Gaming, Latency, Buffering & Speed Test
-    if (/\b(slow|lag|ping|high ping|packet loss|buffering|buffer|youtube buffer|pubg|freefire|speed kom|speed barabo|speed test|speedtest|fast\.com|bdix)\b/i.test(m) || /(স্লো|ল্যাগ|পিং বেশি|বাফারিং|স্পিড কম|স্পিড বাড়াবো|স্পিড টেস্ট)/u.test(m)) {
+    if (/\b(cholche na|choltese na|chole na|kaj korche na|kaj kore na|line nai|net nai|internet nai|no internet|offline|disconnected|red light|los|laal bati|lal bati|pon off|pon nai)\b/i.test(m) || /(চলতেছে না|চলছে না|কাজ করে না|লাইন নাই|নেট নাই|লাল বাতি|এলওএস)/u.test(m)) {
       return (isBn
-        ? "⚡ **এমকে নেট স্পিড ও লো-পিং অপ্টিমাইজেশন গাইড:**\n" +
-          "১. **গেমিং ও বাফারিংমুক্ত স্ট্রিমিং:** সরাসরি Cat6 ল্যান কেবল সংযোগ ব্যবহার করুন।\n" +
-          "২. **ওয়াইফাই ব্যান্ড:** ডুয়েল-ব্যান্ড রাউটারে 5 GHz ব্যান্ড নির্বাচন করুন।\n" +
-          "৩. **স্পিড টেস্ট:** লাইভ ব্যান্ডউইডথ পরিমাপ করতে [স্পিডোমিটার](pages/speedtest.php) চালান।"
-        : "⚡ **MK Net Speed & Low-Ping Optimization Guide:**\n" +
-          "1. **Gaming Stability:** Connect via direct Cat6 LAN cable for lower ping.\n" +
-          "2. **Wi-Fi Optimization:** Switch to 5 GHz Wi-Fi on dual-band routers.\n" +
-          "3. **Speed Test:** Measure live throughput with our [Speed Test](pages/speedtest.php).") + " [ACTION:SPEEDTEST]";
+        ? "🛠️ ONU-এর হলুদ ফাইবার প্যাচকর্ড ঠিক আছে কি না দেখুন এবং ONU ও রাউটার ৩০ সেকেন্ড রিস্টার্ট দিন। সমস্যা থাকলে টিকেট খুলুন।"
+        : "🛠️ Check that your ONU yellow fiber patch cord is seated firmly and power-cycle both ONU & router for 30s.") + " [ACTION:OPEN_TICKET]";
     }
-
-    // 3. Customer Care & Helpdesk
-    if (/\b(customer care|helpline|hotline|phone number|care number|contact number|support number|office|address|kothay|office kothay|head office|যোগাযোগ|হটলাইন|কাস্টমার কেয়ার|হেল্পলাইন|অফিস|ঠিকানা|ফোন নাম্বার)\b/i.test(m)) {
+    if (/\b(wifi setup|router setup|kivabe setup|setup korbo|wifi password|password change|change password|192\.168|tplink|tenda|dlink|netgear)\b/i.test(m) || /(ওয়াইফাই সেটআপ|রাউটার সেটআপ|পাসওয়ার্ড পরিবর্তন|কিভাবে সেটআপ)/u.test(m) || (/\b(wifi|router)\b/i.test(m) && /\b(setup|config|kivabe|how|password)\b/i.test(m))) {
       return isBn
-        ? "📞 **এমকে নেট অফিশিয়াল কাস্টমার সাপোর্ট ও হেল্পডেস্ক:**\n" +
-          "• 🌐 **অনলাইন হেল্পডেস্ক:** প্রতিদিন সকাল ৯:০০ টা থেকে রাত ১০:০০ টা পর্যন্ত খোলা।\n" +
-          "• 📧 **ইমেইল:** support@mknet.lovestoblog.com\n" +
-          "• 🎫 **সাপোর্ট টিকেট:** সেলফকেয়ার পোর্টালে সরাসরি টিকেট খুলুন: [টিকেট পোর্টাল](pages/tickets.php)\n" +
-          "• 🏢 **যোগাযোগ পেজ:** বিস্তারিত তথ্যের জন্য ভিজিট করুন: [যোগাযোগ পেজ](pages/contact.php)"
-        : "📞 **MK Net Official Customer Support & Helpdesk:**\n" +
-          "• 🌐 **Online Helpdesk:** Active daily from 9:00 AM to 10:00 PM.\n" +
-          "• 📧 **Email:** support@mknet.lovestoblog.com\n" +
-          "• 🎫 **Support Tickets:** Open a ticket at [Support Tickets](pages/tickets.php)\n" +
-          "• 🏢 **Contact Page:** Reach out directly via [Contact Page](pages/contact.php)";
+        ? "🔑 ব্রাউজারে `192.168.0.1` বা `192.168.1.1` খুলে রাউটারের স্টিকারের ইউজার/পাস দিয়ে লগইন করুন এবং **Wireless Settings** থেকে Wi-Fi নাম ও পাসওয়ার্ড সেভ করুন।"
+        : "🔑 Open `192.168.0.1` or `192.168.1.1` in your browser, log in with your router sticker credentials, and update your Wi-Fi name & password under **Wireless Settings**.";
     }
-
-    // 4. Billing, Payment, bKash, Nagad
-    if (/\b(bkash|nagad|rocket|upay|bill|pay|payment|due|invoice|trxid|trx|bill koto|kivabe bill dibo|last date|payment method|বিকাশ|নগদ|রকেট|বিল|পেমেন্ট|বকেয়া|বিলের টাকা)\b/i.test(m)) {
+    if (/\b(bkash|nagad|rocket|upay|bill|pay|payment|due|invoice)\b/i.test(m) || /(বিকাশ|নগদ|বিল|পেমেন্ট|বকেয়া)/u.test(m)) {
       return (isBn
-        ? "💳 **এমকে নেট বিল পরিশোধ নির্দেশনা (bKash & Nagad):**\n" +
-          "১. সরাসরি আমাদের [পে বিল পোর্টাল](pages/paybill.php)-এ যান।\n" +
-          "২. আপনার কাস্টমার আইডি প্রদান করে কার্ড বা এমএফএস-এ পেমেন্ট সম্পন্ন করুন।\n" +
-          "৩. পেমেন্ট সম্পন্ন হলে সাথে সাথে আপনার অ্যাকাউন্ট নবায়ন হবে।"
-        : "💳 **MK Net Bill Payment Guidelines (bKash & Nagad):**\n" +
-          "1. Visit our official [Pay Bill Portal](pages/paybill.php).\n" +
-          "2. Enter your Customer ID and settle dues via Cards or Mobile Banking.\n" +
-          "3. Subscription is automatically renewed upon confirmation.") + " [ACTION:PAY_BILL]";
+        ? "💳 [Pay Bill Portal](pages/paybill.php)-এ Customer ID দিয়ে **bKash, Nagad বা কার্ডে** বিল দিন — সাথে সাথেই অটো-রিনিউ হবে।"
+        : "💳 Pay via **bKash, Nagad, or Cards** on [Pay Bill Portal](pages/paybill.php) for instant auto-renewal.") + " [ACTION:PAY_BILL]";
     }
-
-    // 5. Packages, Prices & Offers
-    if (/\b(package|packages|price|pricing|cost|rate|dam|dam koto|koto taka|speed|mbps|offer|discount|notun line|new line|new connection|connection nite|package change|flexi|custom plan|প্যাকেজ|প্যাকেজের দাম|দাম কত|খরচ কত|নতুন লাইন|নতুন সংযোগ|অফার)\b/i.test(m)) {
+    if (/\b(package|packages|price|pricing|cost|rate|dam|mbps|offer|promo|new line|custom plan|flexi)\b/i.test(m) || /(প্যাকেজ|দাম|খরচ|নতুন লাইন|অফার)/u.test(m)) {
       return (isBn
-        ? "🚀 **এমকে নেট ফাইবার অপটিক ইন্টারনেট প্যাকেজসমূহ:**\n" +
-          "• **Starter Fiber:** ২০ Mbps — ৫০০ ৳/মাস\n" +
-          "• **Standard Home:** ৩৫ Mbps — ৮০০ ৳/মাস\n" +
-          "• **Super Turbo:** ৬০ Mbps — ১,২০০ ৳/মাস\n" +
-          "• **Pro Gamer:** ১০০ Mbps — ১,৬০০ ৳/মাস\n\n" +
-          "⚡ ১, ৭, ১৫ অথবা ৩০ দিনের কাস্টম ফ্লেক্সি টপ-আপের সুবিধা রয়েছে।\n" +
-          "🔗 বিস্তারিত দেখতে ভিজিট করুন: [প্যাকেজ পেজ](pages/packages.php)"
-        : "🚀 **MK Net High-Speed Fiber Packages:**\n" +
-          "• **Starter Fiber:** 20 Mbps — 500 BDT/month\n" +
-          "• **Standard Home:** 35 Mbps — 800 BDT/month\n" +
-          "• **Super Turbo:** 60 Mbps — 1,200 BDT/month\n" +
-          "• **Pro Gamer:** 100 Mbps — 1,600 BDT/month\n\n" +
-          "⚡ Flexible custom day passes (1, 7, 15, 30 days) available.\n" +
-          "🔗 View details at: [Packages Page](pages/packages.php)") + " [ACTION:PACKAGES]";
+        ? "🚀 আবাসিক, বিজনেস ও এন্টারপ্রাইজ ফাইবার প্যাকেজ, **ফ্রি সেটআপ**, **৬+১ অফার** ও ১–৩৬৫ দিনের কাস্টম প্ল্যান দেখুন [Packages Page](pages/packages.php)-এ!"
+        : "🚀 Browse Residential, Business & Enterprise plans with **Free Setup, 6+1 Month Free**, and 1–365 day custom billing on [Packages Page](pages/packages.php)!") + " [ACTION:PACKAGES]";
     }
-
-    // 6. Router Setup & Wi-Fi Password
-    if (/\b(wifi|router|password|pasword|pass change|change password|ssid|192\.168|tplink|tenda|dlink|netgear|range|wifi range|ওয়াইফাই|রাউটার|পাসওয়ার্ড পরিবর্তন|রেঞ্জ|পাসওয়ার্ড চেঞ্জ)\b/i.test(m)) {
-      return (isBn
-        ? "🔑 **রাউটার সেটআপ ও ওয়াইফাই পাসওয়ার্ড পরিবর্তনের নিয়ম:**\n" +
-          "১. ব্রাউজারে http://192.168.0.1 অথবা http://192.168.1.1 লিখুন।\n" +
-          "২. রাউটার ক্রেডেনশিয়াল দিয়ে লগইন করুন (ডিফল্ট: admin / admin)।\n" +
-          "৩. Wireless Security-তে গিয়ে নতুন পাসওয়ার্ড সেট করে Save দিন।\n" +
-          "৪. রেঞ্জ বাড়াতে রাউটার ঘরের খোলা জায়গায় ৪-৫ ফুট উঁচুতে রাখুন।"
-        : "🔑 **Router Setup & Wi-Fi Password Change:**\n" +
-          "1. Open http://192.168.0.1 or http://192.168.1.1 in your browser.\n" +
-          "2. Log in with router credentials (default: admin / admin).\n" +
-          "3. Navigate to Wireless Security, set a new passphrase, and save.\n" +
-          "4. Place router elevated in a central room for best coverage.");
-    }
-
-    // 7. Greetings
-    if (/\b(hi|hello|hey|salam|assalamu|kemon aso|kemon achen|valobashi|valo|bhalo|হাই|হ্যালো|কেমন আছেন|কেমন আছো|সালাম)\b/i.test(m)) {
+    if (/\b(hi|hello|hey|salam|assalamu|kemon aso|kemon achen)\b/i.test(m) || /(হাই|হ্যালো|কেমন আছেন|সালাম)/u.test(m)) {
       return isBn
-        ? "হ্যালো! 👋 এমকে নেট এআই অ্যাসিস্ট্যান্টে আপনাকে স্বাগতম। ইন্টারনেট প্যাকেজ, বিকাশ/নগদ বিল পরিশোধ, ওয়াইফাই রাউটার সেটআপ বা লাইন সাপোর্ট নিয়ে প্রশ্ন করতে পারেন।"
-        : "Hello! 👋 Welcome to MK Net AI Assistant. Ask me about internet packages, instant bill payments, Wi-Fi router setup, or line diagnostics.";
+        ? "হ্যালো! 👋 MK Net প্যাকেজ, ওয়াইফাই সেটআপ, স্পিড সমস্যা বা বিল পেমেন্ট নিয়ে প্রশ্ন করুন।"
+        : "Hi! 👋 Ask me about MK Net fiber plans, Wi-Fi setup, speed fixes, or bill payments.";
     }
-
-    // 8. Fallback
-    var cleanMsg = (m.length > 35) ? m.substring(0, 35) + '...' : m;
     return isBn
-      ? "আমি আপনার বার্তাটি পেয়েছি: \"" + cleanMsg + "\"। 😊\n" +
-        "এমকে নেট এআই অ্যাসিস্ট্যান্ট হিসেবে আপনাকে সহায়তা দিতে প্রস্তুত। নিচের বিষয়গুলো থেকে বেছে নিতে পারেন:\n" +
-        "• 🚀 **প্যাকেজ ও রেট:** প্যাকেজের দাম দেখতে লিখুন 'প্যাকেজ'।\n" +
-        "• 💳 **বিলিং ও পেমেন্ট:** বিল পরিশোধের নির্দেশনায় লিখুন 'বিল'।\n" +
-        "• 🛠️ **লাইন সমস্যা:** ফাইবার লাইন ত্রুটি হলে লিখুন 'সমস্যা'।\n" +
-        "• 🔑 **রাউটার সেটআপ:** ওয়াইফাই পাসওয়ার্ড পরিবর্তনে লিখুন 'রাউটার'।\n" +
-        "• 🎫 **সাপোর্ট টিকেট:** সরাসরি যোগাযোগে ভিজিট করুন [টিকেট পেজ](pages/tickets.php)।"
-      : "I received your query: \"" + cleanMsg + "\". 😊\n" +
-        "MK Net AI Assistant can assist you with:\n" +
-        "• 🚀 **Packages & Rates:** Type 'packages' to view internet plans.\n" +
-        "• 💳 **Billing & Payments:** Type 'bill' for online payment steps.\n" +
-        "• 🛠️ **Line Support:** Type 'slow' or 'red light' for troubleshooting.\n" +
-        "• 🔑 **Wi-Fi Setup:** Type 'router' for Wi-Fi instructions.\n" +
-        "• 🎫 **Support Tickets:** Visit [Support Tickets](pages/tickets.php).";
+      ? "আমি এই বিষয়ে নিশ্চিত নই। প্যাকেজ, ওয়াইফাই সেটআপ, স্পিড সমস্যা বা বিল পেমেন্ট নিয়ে জিজ্ঞাসা করুন।"
+      : "I couldn't match that directly. Please ask about packages, Wi-Fi setup, speed fixes, or bill payments.";
   }
 
   // Audio Speech Synthesis
@@ -450,12 +371,12 @@
       return true;
     }
 
-    var baseUrl = window.MKNET_BASE_URL || (location.pathname.startsWith('/mknet') ? '/mknet' : '');
+    var baseUrl = (window.MKNET_BASE_URL || (location.pathname.startsWith('/mknet') ? '/mknet' : '')).replace(/\/+$/, '');
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timeoutId = controller ? setTimeout(function() { controller.abort(); }, 1200) : null;
+    var timeoutId = controller ? setTimeout(function() { controller.abort(); }, 10000) : null;
 
     try {
-      var res = await fetch(baseUrl + '/pages/chatbot.php', {
+      var res = await fetch(baseUrl + '/pages/ai_reply.php', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',

@@ -11,7 +11,7 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/lib/AdminPasswordPolicy.php';
 
 $username = trim((string)(getenv('MKNET_INITIAL_ADMIN_USERNAME') ?: ''));
 $password = (string)(getenv('MKNET_INITIAL_ADMIN_PASSWORD') ?: '');
@@ -20,13 +20,16 @@ if (!preg_match('/^[a-zA-Z0-9_.-]{3,64}$/', $username)) {
     fwrite(STDERR, "Invalid username. Use 3-64 letters, digits, dot, dash or underscore.\n");
     exit(2);
 }
-$passLen = mb_strlen($password, 'UTF-8');
-if ($passLen < 15 || $passLen > 128) {
-    fwrite(STDERR, "Password must be at least 15 characters long (NIST SP 800-63B-4 single-factor requirement, max 128 chars).\n");
+$policyErrors = AdminPasswordPolicy::validate($password, $username);
+if ($policyErrors !== []) {
+    fwrite(STDERR, $policyErrors[0] . "\n");
     exit(2);
 }
 
+require_once __DIR__ . '/../config.php';
+
 try {
+    $passwordHash = AdminPasswordPolicy::hash($password);
     $forceReset = in_array(strtolower((string)(getenv('MKNET_FORCE_ADMIN_PASSWORD_RESET') ?: getenv('MKNET_INITIAL_ADMIN_RESET') ?: '0')), ['1', 'true', 'yes'], true);
 
     $pdo->beginTransaction();
@@ -41,7 +44,7 @@ try {
             exit(3);
         }
         $updateStmt = $pdo->prepare('UPDATE admins SET password = ? WHERE id = ?');
-        $updateStmt->execute([mknet_password_hash($password), $existingAdmin['id']]);
+        $updateStmt->execute([$passwordHash, $existingAdmin['id']]);
         $pdo->commit();
         fwrite(STDOUT, "Administrator '{$username}' password rotated successfully. The password was not displayed or logged. Remove environment variables now.\n");
     } else {
@@ -52,7 +55,7 @@ try {
             exit(3);
         }
         $stmt = $pdo->prepare('INSERT INTO admins (username, password, role) VALUES (?, ?, ?)');
-        $stmt->execute([$username, mknet_password_hash($password), 'admin']);
+        $stmt->execute([$username, $passwordHash, 'admin']);
         $pdo->commit();
         fwrite(STDOUT, "Initial administrator created. The password was not displayed or logged. Remove the environment variables now.\n");
     }

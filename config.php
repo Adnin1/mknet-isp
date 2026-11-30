@@ -34,22 +34,18 @@ if ($rawAppEnv !== null && $rawMknetEnv !== null && strtolower(trim($rawAppEnv))
 }
 
 $chosenRaw = strtolower(trim((string)($rawAppEnv ?? $rawMknetEnv ?? '')));
-if ($chosenRaw !== '') {
-    if (in_array($chosenRaw, ['local', 'development', 'dev'], true)) {
-        $appEnv = 'local';
-    } elseif (in_array($chosenRaw, ['test', 'testing'], true)) {
-        $appEnv = 'testing';
-    } else {
-        $appEnv = 'production';
-    }
+$isExplicitLocalDev = in_array($chosenRaw, ['local', 'development', 'dev', 'test', 'testing'], true);
+if (in_array($chosenRaw, ['local', 'development', 'dev'], true)) {
+    $appEnv = 'local';
+} elseif (in_array($chosenRaw, ['test', 'testing'], true)) {
+    $appEnv = 'testing';
 } else {
-    // Fail-safe default: CLI or local loopback connection defaults to local development; otherwise production
-    $isLocalClient = php_sapi_name() === 'cli' || in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
-    $appEnv = $isLocalClient ? 'local' : 'production';
+    // Unset or unrecognized MKNET_ENV/APP_ENV fails closed (treats as non-local / production).
+    $appEnv = 'production';
 }
 if (!defined('APP_ENV')) define('APP_ENV', $appEnv);
 if (!defined('MKNET_ENV')) define('MKNET_ENV', $appEnv);
-$isProductionEnv = (APP_ENV === 'production');
+$isProductionEnv = !$isExplicitLocalDev;
 
 $rawDebug = strtolower((string)mknet_env('APP_DEBUG', 'false'));
 $isDebug = ($rawDebug === 'true' || $rawDebug === '1') && !$isProductionEnv;
@@ -100,9 +96,19 @@ if (!function_exists('mknet_is_local_simulation_allowed')) {
 // this file first.
 // ---------------------------------------------------------------------
 if (session_status() === PHP_SESSION_NONE) {
+    $trustedProxyHttps = (getenv('MKNET_TRUSTED_PROXY_HTTPS') === '1')
+        && strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    $isHttpsRequest = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || ((string)($_SERVER['SERVER_PORT'] ?? '') === '443')
+        || $trustedProxyHttps;
+
     ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
     ini_set('session.cookie_httponly', '1');
     ini_set('session.cookie_samesite', 'Lax');
+    if ($isProductionEnv || $isHttpsRequest) {
+        ini_set('session.cookie_secure', '1');
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -970,7 +976,10 @@ foreach ($dbConfigs as $cfg) {
 // SQLite fallback: local development/test ONLY. Never in production
 // (prevents a silent split-brain where live writes go to a different database).
 if (!$pdo && !$isProductionEnv && mknet_env('DB_ALLOW_SQLITE_FALLBACK', '1') === '1') {
-    $sqlitePath = __DIR__ . '/storage/database/mknet.sqlite';
+    $customDevSqlite = mknet_env('MKNET_DEV_SQLITE_PATH');
+    $sqlitePath = ($customDevSqlite !== '' && $customDevSqlite !== null)
+        ? (string)$customDevSqlite
+        : (__DIR__ . '/storage/database/mknet.sqlite');
     if (file_exists($sqlitePath) && extension_loaded('pdo_sqlite')) {
         try {
             $pdo = new PDO("sqlite:" . $sqlitePath, null, null, $options);
@@ -988,12 +997,22 @@ if (!$pdo) {
     fwrite(STDERR, "DB connection failed: " . $lastError . "\n");
     exit(1);
   }
-  http_response_code(503);
+  http_response_code(500);
   if (!headers_sent()) {
     header('Retry-After: 60');
   }
   echo "Sorry, the service is temporarily unavailable. Please try again shortly.\n";
   exit(1);
+}
+
+// Centralized pre-handler session timeout, DB account, and password-reset revocation enforcement
+// for all protected admin routes (executes before any page-specific GET/POST handler runs).
+if (PHP_SAPI !== 'cli') {
+    $scriptPath = str_replace('\\', '/', (string)($_SERVER['SCRIPT_FILENAME'] ?? $_SERVER['SCRIPT_NAME'] ?? ''));
+    if ($scriptPath !== '' && preg_match('#/admin/(?!login\.php$|logout\.php$|forgot_password\.php$|reset_password\.php$|accept_invite\.php$).+\.php$#i', $scriptPath)) {
+        require_once __DIR__ . '/includes/lib/AdminAuth.php';
+        $currentAdmin = AdminAuth::requireAdmin($pdo);
+    }
 }
 
 // Central Session Revocation Guard (Scenario C: Zero-Trust Post-Login Integrity)

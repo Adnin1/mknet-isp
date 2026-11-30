@@ -189,8 +189,7 @@ p {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  backdrop-filter: blur(8px);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .status-pill.operational, .status-pill.active, .status-pill.success {
@@ -275,16 +274,12 @@ p {
 .card, .glass-card, .pkg-card, .stat-card, .admin-card, .bento-box,
 .feature-card, .plan-card, .dashboard-grid > div {
   background: var(--bg-card) !important;
-  backdrop-filter: blur(16px) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
   border: 1px solid var(--border-subtle) !important;
   border-radius: var(--radius-lg) !important;
   box-shadow: var(--shadow-subtle) !important;
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  will-change: transform, box-shadow;
+  transition: border-color 0.15s ease,
+              box-shadow 0.15s ease,
+              background-color 0.15s ease !important;
 }
 
 .card:hover, .glass-card:hover, .pkg-card:hover, .stat-card:hover,
@@ -525,10 +520,10 @@ h1, h2, h3, h4, h5, h6, p, a, span, label, td, th, li {
     min-height: 48px !important;
   }
 
-  /* Touch-Friendly Target Sizes (>= 48px) */
-  button, .btn, a.btn, input[type="submit"], input[type="button"], select,
+  /* Touch-Friendly Target Sizes (>= 44px for primary controls, leave compact badges/chips natural) */
+  .btn:not(.btn-sm):not(.btn-inline), a.btn:not(.btn-sm), input[type="submit"], input[type="button"], select,
   .site-header nav a, .mobile-nav-toggle, #siteThemeToggleBtn, #mknetAssistantToggle {
-    min-height: 48px !important;
+    min-height: 44px !important;
   }
 
   /* Mobile Responsive Tables (Zero Horizontal Body Scroll) */

@@ -101,17 +101,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Fetch inventory list
-$stmt = $pdo->query(
-    "SELECT ei.*, u.customer_id, u.name AS user_name, u.phone AS user_phone
-     FROM equipment_inventory ei
-     LEFT JOIN users u ON ei.assigned_user_id = u.id
-     ORDER BY ei.id DESC LIMIT 100"
-);
-$items = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-// Fetch active users for assignment dropdown
-$users = $pdo->query("SELECT id, customer_id, name, phone FROM users ORDER BY id DESC LIMIT 50")->fetchAll(PDO::FETCH_ASSOC);
+// Fetch inventory list safely
+$items = [];
+$users = [];
+try {
+    $stmt = $pdo->query(
+        "SELECT ei.*, u.customer_id, u.name AS user_name, u.phone AS user_phone
+         FROM equipment_inventory ei
+         LEFT JOIN users u ON ei.assigned_user_id = u.id
+         ORDER BY ei.id DESC LIMIT 100"
+    );
+    $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $users = $pdo->query("SELECT id, customer_id, name, phone FROM users ORDER BY id DESC LIMIT 50")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $error = $error ?: ('Equipment table not initialized yet. Run System Updates -> Apply Migrations.');
+}
 
 $pageTitle = 'ONU & Router Equipment Inventory — MK Net Admin';
 include __DIR__ . '/header.php';

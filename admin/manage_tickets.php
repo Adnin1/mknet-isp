@@ -14,11 +14,24 @@ if ($deptFilter) { $where[] = "t.department=?"; $params[] = $deptFilter; }
 if ($priorityFilter) { $where[] = "t.priority=?"; $params[] = $priorityFilter; }
 $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
 
-$stmt = $pdo->prepare("SELECT t.*, u.email, u.full_name FROM tickets t JOIN users u ON t.user_id=u.id $whereSql ORDER BY FIELD(t.priority,'urgent','high','medium','low'), t.id DESC LIMIT 200");
-$stmt->execute($params);
-$tickets = $stmt->fetchAll();
-
-$counts = $pdo->query("SELECT status, COUNT(*) c FROM tickets GROUP BY status")->fetchAll(PDO::FETCH_KEY_PAIR);
+$tickets = [];
+$counts = [];
+$loadError = '';
+try {
+    $stmt = $pdo->prepare(
+        "SELECT t.*, u.email, u.full_name
+         FROM tickets t
+         JOIN users u ON t.user_id=u.id
+         $whereSql
+         ORDER BY CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 WHEN 'low' THEN 4 ELSE 5 END, t.id DESC
+         LIMIT 200"
+    );
+    $stmt->execute($params);
+    $tickets = $stmt->fetchAll();
+    $counts = $pdo->query("SELECT status, COUNT(*) c FROM tickets GROUP BY status")->fetchAll(PDO::FETCH_KEY_PAIR);
+} catch (Throwable $e) {
+    $loadError = 'Tickets table not initialized yet. Run System Updates -> Apply Migrations.';
+}
 
 $statusLabels = [
     'open' => ['🟢 Open', '#0a6'], 'in_progress' => ['🔵 In Progress', '#06c'],

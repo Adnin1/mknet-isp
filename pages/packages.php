@@ -205,19 +205,40 @@ if ($isLoggedIn) {
   </div>
 
   <!-- Standard Packages Catalog -->
-  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 24px;">
+  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
     <div>
       <h2 style="color: #fff; font-size: 1.8rem; font-weight: 800; margin: 0 0 6px;">
         High-Speed Internet Plans (<?= count($rows) ?> Available)
       </h2>
       <p style="color: #94a3b8; margin: 0; font-size: 0.95rem;">
-        Standard monthly packages and instant custom duration top-ups.
+        Standard monthly packages and instant custom duration top-ups. Filter by name, price, or speed below.
       </p>
     </div>
   </div>
 
+  <!-- Live Search, Price Slider & Speed Filter Toolbar -->
+  <div class="pkg-toolbar" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 24px; padding: 16px; background: rgba(30,41,59,0.65); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;">
+    <input type="search" id="pkgSearch" placeholder="Search package (e.g. Starter, Gold, 100)..." aria-label="Search packages" style="flex: 1 1 220px; min-width: 180px;">
+    <div style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px;">
+      <label for="pkgMaxPrice" style="font-size: 0.82rem; font-weight: 700; color: #94a3b8;">Max Price: <strong id="pkgMaxPriceLabel" style="color: #34d399;">Any</strong></label>
+      <input type="range" id="pkgMaxPrice" min="200" max="15000" step="100" value="15000" style="width: 100%; accent-color: #6366f1;">
+    </div>
+    <select id="pkgSpeedFilter" aria-label="Minimum speed filter" style="flex: 0 1 190px; min-width: 150px;">
+      <option value="0">All Speeds</option>
+      <option value="20">20+ Mbps</option>
+      <option value="50">50+ Mbps</option>
+      <option value="100">100+ Mbps</option>
+      <option value="200">200+ Mbps</option>
+      <option value="500">500+ Mbps</option>
+    </select>
+  </div>
+
+  <div id="pkgNoResults" class="card" style="display: none; padding: 32px; text-align: center; color: #94a3b8; margin-bottom: 24px;">
+    No packages match your current search or filter criteria. Try clearing the search box or increasing the max price.
+  </div>
+
   <!-- Packages Grid -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 28px;">
+  <div class="packages-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px;">
     <?php if (!empty($packagesLoadError)): ?>
       <div class="card" role="alert" style="grid-column: 1/-1; padding: 32px; text-align: center; color: #fca5a5; border: 1px solid rgba(239,68,68,0.4);">
         <strong>Unable to load internet packages right now.</strong> Please refresh the page or contact MK Net support if the issue persists.
@@ -245,7 +266,7 @@ if ($isLoggedIn) {
       $customBadge = !empty($p['badge']) && $p['badge'] !== 'none' ? $p['badge'] : '';
       $catName = strtolower($p['category'] ?? 'residential');
     ?>
-      <div class="card package-card" style="background: rgba(30,41,59,0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.3s ease, border-color 0.3s ease; position: relative; overflow: hidden;">
+      <div class="card package-card" data-id="<?= (int)$p['id'] ?>" data-name="<?= h(strtolower($p['name'])) ?>" data-price="<?= $pkgPrice ?>" data-speed="<?= (int)$p['speed_mbps'] ?>" style="background: rgba(30,41,59,0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.3s ease, border-color 0.3s ease; position: relative; overflow: hidden;">
 
         <div>
           <!-- Package Image Banner -->
@@ -253,7 +274,7 @@ if ($isLoggedIn) {
             <img src="<?= h($pkgImage) ?>" alt="<?= h($p['name']) ?>" decoding="async" style="width: 100%; height: 100%; object-fit: cover; display: block; transform: translateZ(0);" onerror="this.onerror=null;this.src='<?= h($fallbackImage) ?>'">
             <div style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,23,42,0.1) 0%, rgba(15,23,42,0.9) 100%);"></div>
 
-            <span style="position: absolute; bottom: 12px; left: 16px; background: rgba(99,102,241,0.9); backdrop-filter: blur(8px); color: #fff; font-size: 0.8rem; font-weight: 800; padding: 4px 10px; border-radius: 6px; text-transform: uppercase;">
+            <span class="speed" style="position: absolute; bottom: 12px; left: 16px; background: rgba(99,102,241,0.9); backdrop-filter: blur(8px); color: #fff; font-size: 0.8rem; font-weight: 800; padding: 4px 10px; border-radius: 6px; text-transform: uppercase;">
               ⚡ <?= (int)$p['speed_mbps'] ?> Mbps
             </span>
 
@@ -274,7 +295,7 @@ if ($isLoggedIn) {
           <div style="background: rgba(15,23,42,0.6); padding: 16px; border-radius: 12px; margin-bottom: 20px; border: 1px solid rgba(255,255,255,0.06);">
             <div style="display: flex; justify-content: space-between; align-items: baseline;">
               <div>
-                <span style="font-size: 2.2rem; font-weight: 800; color: #fff;">৳<?= number_format($pkgPrice, 0) ?></span>
+                <span class="price-now" style="font-size: 2.2rem; font-weight: 800; color: #fff;">৳<?= number_format($pkgPrice, 0) ?></span>
                 <span style="color: #818cf8; font-weight: 700; font-size: 1rem;"> BDT</span>
                 <span style="color: #94a3b8; font-size: 0.85rem;"> / month</span>
               </div>
@@ -304,6 +325,9 @@ if ($isLoggedIn) {
             <button type="button" onclick="selectPackageForCustomPlan(<?= (int)$p['id'] ?>)" class="btn" style="display: block; width: 100%; text-align: center; background: rgba(99,102,241,0.15); border: 1px solid rgba(99,102,241,0.4); color: #a5b4fc; padding: 10px; border-radius: 10px; font-weight: 700; cursor: pointer;">
               ⚡ Customize Days (1, 3, 7, 15, or Custom)
             </button>
+            <button type="button" class="btn compare-btn" data-id="<?= (int)$p['id'] ?>" style="display: block; width: 100%; text-align: center; background: rgba(148,163,184,0.12); border: 1px solid rgba(148,163,184,0.3); color: #cbd5e1; padding: 8px; border-radius: 10px; font-weight: 600; cursor: pointer;">
+              Compare Plan
+            </button>
           </div>
         </div>
       </div>
@@ -311,6 +335,19 @@ if ($isLoggedIn) {
   </div>
 
 </div>
+
+<!-- Side-by-Side Package Comparison Modal -->
+<div id="compareModal" class="modal" role="dialog" aria-modal="true" aria-label="Compare Internet Packages" aria-hidden="true" style="position:fixed;inset:0;background:rgba(0,0,0,0.65);display:none;align-items:center;justify-content:center;z-index:9999;padding:16px;">
+  <div class="modal-content" style="position:relative;background:#0f172a;color:#f8fafc;border:1px solid rgba(255,255,255,0.15);border-radius:16px;padding:24px;max-width:860px;width:100%;">
+    <button type="button" class="modal-close" aria-label="Close comparison" style="position:absolute;right:14px;top:10px;background:transparent;border:none;color:#94a3b8;font-size:24px;cursor:pointer;">×</button>
+    <h3 style="margin-top:0;margin-bottom:14px;">Side-by-Side Package Comparison</h3>
+    <div id="compareArea"></div>
+  </div>
+</div>
+<style>
+#compareModal[aria-hidden="false"] { display: flex !important; }
+</style>
+<script src="<?= base_url('assets/js/packages.js?v=20261126-01') ?>"></script>
 
 <!-- Real-time Custom Plan Builder Calculator Script -->
 <script>

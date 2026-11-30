@@ -35,7 +35,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$coupons = $pdo->query("SELECT * FROM coupons ORDER BY id DESC")->fetchAll();
+$coupons = [];
+try {
+  $coupons = $pdo->query("SELECT * FROM coupons ORDER BY id DESC")->fetchAll();
+} catch (Throwable $eCoupons) {
+  $coupons = [];
+}
 ?>
 <?php include __DIR__ . '/header.php'; ?>
 

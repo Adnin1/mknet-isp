@@ -68,13 +68,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id']) && ctype
   die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$addons = $pdo->query("SELECT * FROM addons ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+$addons = [];
+try {
+  $addons = $pdo->query("SELECT * FROM addons ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $eAddons) {
+  $addons = [];
+}
 
 include __DIR__ . '/header.php';
 ?>
 
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-    <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">🧩 Manage Add-on Features & Digital Passes</h2>
+    <h2 style="margin: 0; font-size: 1.8rem;">🧩 Manage Add-on Features & Digital Passes</h2>
 </div>
 
 <?php if ($message): ?>

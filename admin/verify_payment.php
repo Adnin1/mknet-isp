@@ -2,9 +2,15 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 require_once __DIR__ . '/../includes/lib/PaymentSettlementService.php';
-if (session_status() === PHP_SESSION_NONE) session_start();
-if (!isset($_SESSION['admin_id'])) { header("Location: login.php"); exit; }
+
+$currentAdmin = AdminAuth::requireAdmin($pdo);
+$dbRole = strtolower(trim((string)($currentAdmin['role'] ?? '')));
+if (!in_array($dbRole, ['superadmin', 'admin', 'manager'], true)) {
+    http_response_code(403);
+    die('403 Forbidden: Payment verification privileges are required.');
+}
 
 $message = '';
 $messageType = '';

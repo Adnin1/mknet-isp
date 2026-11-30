@@ -79,10 +79,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$backgrounds = $pdo->query("SELECT * FROM site_content")->fetchAll(PDO::FETCH_ASSOC);
-$backgroundsByKey = array_column($backgrounds, null, 'content_key');
-$slides = $pdo->query("SELECT * FROM carousel_slides ORDER BY sort_order")->fetchAll();
-$banners = $pdo->query("SELECT * FROM admin_banners ORDER BY id DESC")->fetchAll();
+$backgrounds = [];
+$backgroundsByKey = [];
+$slides = [];
+$banners = [];
+try {
+    $backgrounds = $pdo->query("SELECT * FROM site_content")->fetchAll(PDO::FETCH_ASSOC);
+    $backgroundsByKey = array_column($backgrounds, null, 'content_key');
+} catch (Throwable $e) {
+    $message = $message ?: 'site_content table not initialized yet. Run System Updates -> Apply Migrations.';
+}
+try {
+    $slides = $pdo->query("SELECT * FROM carousel_slides ORDER BY sort_order")->fetchAll();
+} catch (Throwable $e) {}
+try {
+    $banners = $pdo->query("SELECT * FROM admin_banners ORDER BY id DESC")->fetchAll();
+} catch (Throwable $e) {}
 ?>
 <?php include __DIR__ . '/header.php'; ?>
 
@@ -98,8 +110,11 @@ $banners = $pdo->query("SELECT * FROM admin_banners ORDER BY id DESC")->fetchAll
         <?= csrf_field() ?>
         <input type="hidden" name="content_key" value="<?= h($key) ?>">
         <b style="width:160px;"><?= h($label) ?>:</b>
-        <?php if (!empty($backgroundsByKey[$key]['image_path'])): ?>
-          <img src="<?= h($backgroundsByKey[$key]['image_path']) ?>" style="height:40px;border-radius:4px;">
+        <?php
+          $bgRel = ltrim((string)($backgroundsByKey[$key]['image_path'] ?? ''), '/');
+          if ($bgRel !== '' && is_file(__DIR__ . '/../' . $bgRel)):
+        ?>
+          <img src="<?= h(base_url($bgRel)) ?>" style="height:40px;border-radius:4px;" alt="<?= h($label) ?>">
         <?php endif; ?>
         <input type="file" name="background_image" accept="image/*">
         <button type="submit" name="set_background" class="btn small">Upload</button>
@@ -122,7 +137,8 @@ $banners = $pdo->query("SELECT * FROM admin_banners ORDER BY id DESC")->fetchAll
       <tr><th>Preview</th><th>Title</th><th>Status</th><th>Actions</th></tr>
       <?php foreach ($slides as $s): ?>
       <tr>
-        <td><img src="<?= h($s['image_path']) ?>" style="height:40px;border-radius:4px;"></td>
+        <?php $sRel = ltrim((string)($s['image_path'] ?? ''), '/'); ?>
+        <td><?php if ($sRel !== '' && is_file(__DIR__ . '/../' . $sRel)): ?><img src="<?= h(base_url($sRel)) ?>" style="height:40px;border-radius:4px;" alt="Slide"><?php endif; ?></td>
         <td><?= h($s['title']) ?></td>
         <td><?= $s['active'] ? '✅ Active' : '⛔ Disabled' ?></td>
         <td>

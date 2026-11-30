@@ -11,26 +11,22 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 require_once __DIR__ . '/../includes/lib/PaymentSettlementService.php';
 
-if (session_status() === PHP_SESSION_NONE) session_start();
-if (!isset($_SESSION['admin_id'])) {
-    header('Location: login.php');
-    exit;
-}
-
-$adminId = (int)$_SESSION['admin_id'];
-$adminRole = strtolower((string)($_SESSION['admin_role'] ?? ''));
-$adminUsername = (string)($_SESSION['admin_username'] ?? $_SESSION['admin_name'] ?? 'admin');
+$currentAdmin = AdminAuth::requireAdmin($pdo);
+$adminId = (int)$currentAdmin['id'];
+$adminRole = strtolower(trim((string)($currentAdmin['role'] ?? '')));
+$adminUsername = (string)($currentAdmin['username'] ?? 'admin');
 
 // RBAC: superadmin, admin, accountant, manager are authorized to view and resolve
-$allowedRoles = ['superadmin', 'super_admin', 'admin', 'accountant', 'manager'];
+$allowedRoles = ['superadmin', 'admin', 'accountant', 'manager'];
 if (!in_array($adminRole, $allowedRoles, true)) {
     http_response_code(403);
     die('Forbidden: Insufficient privileges to access financial reconciliations.');
 }
 
-$canResolve = in_array($adminRole, ['superadmin', 'super_admin', 'admin', 'accountant'], true);
+$canResolve = in_array($adminRole, ['superadmin', 'admin', 'accountant'], true);
 
 $flashMessage = '';
 $flashType = '';

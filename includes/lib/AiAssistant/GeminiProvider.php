@@ -13,7 +13,7 @@ class GeminiProvider implements AiProviderInterface
     private int $timeout;
     private bool $explicitlyEnabled = false;
 
-    public function __construct(?string $apiKey = null, string $model = 'gemini-1.5-flash', int $timeout = 3)
+    public function __construct(?string $apiKey = null, string $model = 'gemini-2.0-flash', int $timeout = 8)
     {
         $cfg = class_exists('Services') ? Services::config('ai') : [];
         $provider = strtolower((string)($cfg['provider'] ?? ''));
@@ -23,17 +23,17 @@ class GeminiProvider implements AiProviderInterface
             $this->explicitlyEnabled = true;
         } else {
             $key = (string)($cfg['gemini_api_key'] ?? '');
-            if ($key === '' && !empty($cfg['use_env_key'])) {
-                $key = (string)getenv('GEMINI_API_KEY');
+            if ($key === '') {
+                $key = (string)(getenv('GEMINI_API_KEY') ?: '');
             }
             $this->apiKey = $key;
-            $this->explicitlyEnabled = ($provider === 'gemini' || !empty($cfg['gemini_api_key'])) && !empty($this->apiKey);
+            $this->explicitlyEnabled = ($provider === 'gemini' || !empty($this->apiKey)) && !empty($this->apiKey);
         }
 
         $this->model = (string)($cfg['gemini_model'] ?? $model);
         $this->timeout = (int)($cfg['timeout_sec'] ?? $timeout);
         if (empty($this->model)) $this->model = $model;
-        if (empty($this->timeout) || $this->timeout <= 0) $this->timeout = 5;
+        if (empty($this->timeout) || $this->timeout <= 0) $this->timeout = 8;
     }
 
     public function getProviderName(): string
@@ -57,36 +57,45 @@ class GeminiProvider implements AiProviderInterface
             return null;
         }
 
-        // Safety limit input length to prevent excessive token consumption
-        if (mb_strlen($cleanMsg) > 1000) {
-            $cleanMsg = mb_substr($cleanMsg, 0, 1000);
+        if (mb_strlen($cleanMsg) > 1200) {
+            $cleanMsg = mb_substr($cleanMsg, 0, 1200);
         }
 
-        $systemInstruction = "You are the official Virtual AI Assistant for MK Net ISP, a leading optical fiber internet service provider in Bangladesh. " .
-            "Provide helpful, concise, and polite answers in the user's language (Bengali, Banglish, or English). " .
-            "Help with package inquiries, online bill payment via Paybill (bKash/Nagad), Wi-Fi router setup, and fiber line diagnostics. " .
-            "Strict rules: " .
-            "1. Never invent fake phone numbers, hotlines, or claims. Official support is available via Online Helpdesk (9:00 AM - 10:00 PM), support tickets at pages/tickets.php, and the contact page at pages/contact.php. " .
-            "2. Never claim unverified SLAs or unrealistic speeds. " .
-            "3. If the user reports line cuts or LOS red light, advise checking ONU cables, power-cycling, and submitting a ticket if the issue persists.";
+        $dbContext = trim((string)($context['db_context'] ?? ''));
+        $systemInstruction = "You are MK Net ISP's intelligent, persuasive AI Assistant. " .
+            "Reply concisely (2–4 sentences unless step-by-step troubleshooting is needed) in the user's language (Bengali, Banglish, or English). " .
+            "You can answer both general/worldwide questions AND MK Net ISP customer service, technical troubleshooting, router setup, billing (bKash/Nagad via pages/paybill.php), and sales questions. " .
+            "Be warm, helpful, and naturally highlight MK Net benefits (Free Setup, Free ONU/Router, 6+1 Month Free Promo, 1–365 day custom flexi billing, BDIX low ping) when recommending plans. " .
+            "Never invent fake phone numbers or fake prices. Official support: Helpdesk 9 AM–10 PM, Tickets at pages/tickets.php, Contact at pages/contact.php." .
+            ($dbContext !== '' ? "\n\nLive MK Net Database Context:\n" . $dbContext : '');
 
-        // Google Generative Language REST API using header authentication (x-goog-api-key)
+        $contents = [];
+        if (!empty($context['history']) && is_array($context['history'])) {
+            foreach (array_slice($context['history'], -6) as $turn) {
+                $role = ($turn['role'] ?? 'user') === 'model' ? 'model' : 'user';
+                $text = trim((string)($turn['text'] ?? ''));
+                if ($text !== '') {
+                    $contents[] = ['role' => $role, 'parts' => [['text' => $text]]];
+                }
+            }
+        }
+        $contents[] = ['role' => 'user', 'parts' => [['text' => $cleanMsg]]];
+
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . urlencode($this->model) . ':generateContent';
 
         $payload = [
-            'contents' => [
-                [
-                    'role' => 'user',
-                    'parts' => [
-                        ['text' => $systemInstruction . "\n\nUser Question: " . $cleanMsg]
-                    ]
-                ]
+            'systemInstruction' => [
+                'parts' => [['text' => $systemInstruction]]
             ],
+            'contents' => $contents,
             'generationConfig' => [
-                'temperature' => 0.4,
-                'maxOutputTokens' => 500,
+                'temperature' => 0.45,
+                'maxOutputTokens' => 700,
             ]
         ];
+        if (!empty($context['google_search_grounding'])) {
+            $payload['tools'] = [['google_search' => new \stdClass()]];
+        }
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -98,7 +107,7 @@ class GeminiProvider implements AiProviderInterface
             ],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => $this->timeout,
-            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
 
@@ -109,10 +118,7 @@ class GeminiProvider implements AiProviderInterface
 
         if ($err !== '' || $httpCode !== 200 || !$response) {
             if (function_exists('app_log')) {
-                app_log('ai', 'Gemini API call failed', [
-                    'code' => $httpCode,
-                    'curl_err' => $err,
-                ]);
+                app_log('ai', 'Gemini API call failed', ['code' => $httpCode, 'curl_err' => $err]);
             }
             return null;
         }

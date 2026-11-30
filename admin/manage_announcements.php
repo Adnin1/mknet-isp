@@ -54,13 +54,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id']) && ctype
   die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$announcements = $pdo->query("SELECT * FROM announcements ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+$announcements = [];
+try {
+    $announcements = $pdo->query("SELECT * FROM announcements ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $message = $message ?: 'Announcements table not initialized yet. Run System Updates -> Apply Migrations.';
+    $messageType = $messageType ?: 'error';
+}
 
 include __DIR__ . '/header.php';
 ?>
 
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-    <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">📣 Manage Global System Announcements</h2>
+    <h2 style="margin: 0; font-size: 1.6rem;">Manage Global System Announcements</h2>
 </div>
 
 <?php if ($message): ?>

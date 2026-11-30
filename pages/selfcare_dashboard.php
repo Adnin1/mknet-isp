@@ -39,17 +39,23 @@ if (!empty($_SESSION['auth_hash_sig'])) {
 
 // Ensure Referral Code exists
 if (empty($user['referral_code'])) {
-    $newCode = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
-    $pdo->prepare("UPDATE users SET referral_code = ? WHERE id = ?")->execute([$newCode, $userId]);
-    $user['referral_code'] = $newCode;
+    try {
+        $newCode = strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $pdo->prepare("UPDATE users SET referral_code = ? WHERE id = ?")->execute([$newCode, $userId]);
+        $user['referral_code'] = $newCode;
+    } catch (Throwable $eRefCode) {
+        $user['referral_code'] = 'MK' . str_pad((string)$userId, 6, '0', STR_PAD_LEFT);
+    }
 }
 
 // Fetch Package Info
 $package = null;
 if (!empty($user['package_id'])) {
-    $pkgStmt = $pdo->prepare("SELECT * FROM packages WHERE id = ?");
-    $pkgStmt->execute([(int)$user['package_id']]);
-    $package = $pkgStmt->fetch(PDO::FETCH_ASSOC);
+    try {
+        $pkgStmt = $pdo->prepare("SELECT * FROM packages WHERE id = ?");
+        $pkgStmt->execute([(int)$user['package_id']]);
+        $package = $pkgStmt->fetch(PDO::FETCH_ASSOC);
+    } catch (Throwable $ePkgInfo) {}
 }
 
 // Remaining Days and Grace Period Calculation
@@ -66,15 +72,18 @@ if (!empty($user['package_expires_at'])) {
     }
 }
 
-// Current / Pending Due Invoice
-$dueStmt = $pdo->prepare("SELECT * FROM invoices WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1");
-$dueStmt->execute([$userId]);
-$pendingInvoice = $dueStmt->fetch(PDO::FETCH_ASSOC);
+// Current / Pending Due Invoice & Invoices List
+$pendingInvoice = null;
+$invoices = [];
+try {
+    $dueStmt = $pdo->prepare("SELECT * FROM invoices WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1");
+    $dueStmt->execute([$userId]);
+    $pendingInvoice = $dueStmt->fetch(PDO::FETCH_ASSOC);
 
-// Invoices List
-$invStmt = $pdo->prepare("SELECT * FROM invoices WHERE user_id = ? ORDER BY id DESC LIMIT 8");
-$invStmt->execute([$userId]);
-$invoices = $invStmt->fetchAll(PDO::FETCH_ASSOC);
+    $invStmt = $pdo->prepare("SELECT * FROM invoices WHERE user_id = ? ORDER BY id DESC LIMIT 8");
+    $invStmt->execute([$userId]);
+    $invoices = $invStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $eInv) {}
 
 // Real Bandwidth Usage via UsageAccountingService
 try {

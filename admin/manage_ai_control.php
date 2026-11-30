@@ -28,6 +28,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('fallback_message_bn', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$fallbackBn]);
             $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('fallback_message_en', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$fallbackEn]);
 
+            $geminiModel = trim((string)($_POST['gemini_model'] ?? 'gemini-2.0-flash'));
+            if (!in_array($geminiModel, ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-1.5-flash'], true)) {
+                $geminiModel = 'gemini-2.0-flash';
+            }
+            $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('gemini_model', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$geminiModel]);
+
+            $newGeminiKey = trim((string)($_POST['gemini_api_key'] ?? ''));
+            if ($newGeminiKey !== '') {
+                $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('gemini_api_key', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$newGeminiKey]);
+            }
+
+            $searchGrounding = isset($_POST['gemini_search_grounding']) ? '1' : '0';
+            $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('gemini_search_grounding', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$searchGrounding]);
+
+            $newGroqKey = trim((string)($_POST['groq_api_key'] ?? ''));
+            if ($newGroqKey !== '') {
+                $pdo->prepare("INSERT INTO site_content (content_key, text_value) VALUES ('groq_api_key', ?) ON DUPLICATE KEY UPDATE text_value = VALUES(text_value)")->execute([$newGroqKey]);
+            }
+
             $message = "AI Master Control Settings saved successfully!";
             $messageType = "success";
         }
@@ -71,16 +90,26 @@ $autoListen = getAiContent($pdo, 'auto_listen_default', '0');
 $autoRedirect = getAiContent($pdo, 'auto_redirect_enabled', '1');
 $fallbackBn = getAiContent($pdo, 'fallback_message_bn', 'আমি আপনার প্রশ্নটি পেয়েছি। আমি এমকে নেটের ভার্চুয়াল এআই অ্যাসিস্ট্যান্ট! 🤖 আপনাকে কীভাবে সাহায্য করতে পারি?');
 $fallbackEn = getAiContent($pdo, 'fallback_message_en', 'I received your message. As MK Net\'s AI Assistant, I\'m specialized in fiber broadband, packages, bill payments, and line support! 🤖');
+$geminiModel = getAiContent($pdo, 'gemini_model', 'gemini-2.0-flash');
+$hasGeminiKey = getAiContent($pdo, 'gemini_api_key', '') !== '' || (string)(getenv('GEMINI_API_KEY') ?: '') !== '';
+$geminiSearchGrounding = getAiContent($pdo, 'gemini_search_grounding', '1');
+$hasGroqKey = getAiContent($pdo, 'groq_api_key', '') !== '' || (string)(getenv('GROQ_API_KEY') ?: '') !== '';
 
-// Fetch rules
-$rules = $pdo->query("SELECT * FROM chatbot_rules ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+// Fetch rules safely
+$rules = [];
+try {
+    $rules = $pdo->query("SELECT * FROM chatbot_rules ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $message = $message ?: 'chatbot_rules table not initialized yet. Run System Updates -> Apply Migrations.';
+    $messageType = $messageType ?: 'error';
+}
 
 include __DIR__ . '/header.php';
 ?>
 
-<div style="padding: 24px; max-width: 1200px; margin: 0 auto; color: #fff;">
+<div style="padding: 24px; max-width: 1200px; margin: 0 auto;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-        <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">🧠 Master AI Experience Layer Control Center</h2>
+        <h2 style="margin: 0; font-size: 1.5rem; font-weight: 800; display: flex; align-items: center; gap: 10px;"><i class="fa-solid fa-microchip" style="color: #6366f1;"></i> AI Experience &amp; LLM Control Center</h2>
     </div>
 
     <?php if ($message): ?>
@@ -97,29 +126,58 @@ include __DIR__ . '/header.php';
             <?= csrf_field() ?>
             <input type="hidden" name="save_ai_settings" value="1">
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin-bottom: 24px;">
-                <label style="background: rgba(15,23,42,0.8); padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); cursor: pointer; display: flex; align-items: center; gap: 12px;">
-                    <input type="checkbox" name="ai_enabled" value="1" <?= $aiEnabled==='1'?'checked':'' ?> style="width: 20px; height: 20px; accent-color: #6366f1;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 20px;">
+                <label class="adm-panel-inset" style="padding: 16px; cursor: pointer; display: flex; align-items: center; gap: 12px;">
+                    <input type="checkbox" name="ai_enabled" value="1" <?= $aiEnabled==='1'?'checked':'' ?> style="width: 18px; height: 18px; accent-color: #6366f1;">
                     <div>
-                        <strong style="color: #fff; display: block;">Enable Global AI Assistant</strong>
+                        <strong style="display: block;">Enable Global AI Assistant</strong>
                         <span style="color: #94a3b8; font-size: 0.8rem;">Master switch for chatbot & voice widget</span>
                     </div>
                 </label>
 
-                <label style="background: rgba(15,23,42,0.8); padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); cursor: pointer; display: flex; align-items: center; gap: 12px;">
-                    <input type="checkbox" name="auto_listen_default" value="1" <?= $autoListen==='1'?'checked':'' ?> style="width: 20px; height: 20px; accent-color: #10b981;">
+                <label class="adm-panel-inset" style="padding: 16px; cursor: pointer; display: flex; align-items: center; gap: 12px;">
+                    <input type="checkbox" name="auto_listen_default" value="1" <?= $autoListen==='1'?'checked':'' ?> style="width: 18px; height: 18px; accent-color: #10b981;">
                     <div>
-                        <strong style="color: #fff; display: block;">Auto-Listen Hands-Free Mode</strong>
+                        <strong style="display: block;">Auto-Listen Hands-Free Mode</strong>
                         <span style="color: #94a3b8; font-size: 0.8rem;">Automatically listens after TTS speech</span>
                     </div>
                 </label>
 
-                <label style="background: rgba(15,23,42,0.8); padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); cursor: pointer; display: flex; align-items: center; gap: 12px;">
-                    <input type="checkbox" name="auto_redirect_enabled" value="1" <?= $autoRedirect==='1'?'checked':'' ?> style="width: 20px; height: 20px; accent-color: #ec4899;">
+                <label class="adm-panel-inset" style="padding: 16px; cursor: pointer; display: flex; align-items: center; gap: 12px;">
+                    <input type="checkbox" name="auto_redirect_enabled" value="1" <?= $autoRedirect==='1'?'checked':'' ?> style="width: 18px; height: 18px; accent-color: #ec4899;">
                     <div>
-                        <strong style="color: #fff; display: block;">Automated Action Redirection</strong>
+                        <strong style="display: block;">Automated Action Redirection</strong>
                         <span style="color: #94a3b8; font-size: 0.8rem;">Auto-redirects to Pay Bill / Packages / Tickets</span>
                     </div>
+                </label>
+            </div>
+
+            <div class="adm-panel-inset" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 20px; padding: 18px;">
+                <div>
+                    <label style="display: block; color: #cbd5e1; font-weight: 600; margin-bottom: 6px;">
+                        Gemini API Key (For Open-Ended Worldwide AI Chat)
+                        <span style="margin-left:8px; font-size:0.78rem; color:<?= $hasGeminiKey ? '#34d399' : '#fbbf24' ?>;"><?= $hasGeminiKey ? '● Configured' : '○ Not Configured (Using Offline ISP Engine)' ?></span>
+                    </label>
+                    <input type="password" name="gemini_api_key" autocomplete="off" placeholder="<?= $hasGeminiKey ? '•••••••• (Leave blank to keep existing key)' : 'Paste Google AI Studio Gemini API key...' ?>" style="width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(15,23,42,0.9); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                </div>
+                <div>
+                    <label style="display: block; color: #cbd5e1; font-weight: 600; margin-bottom: 6px;">Gemini Model</label>
+                    <select name="gemini_model" style="width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(15,23,42,0.9); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                        <option value="gemini-2.0-flash" <?= $geminiModel==='gemini-2.0-flash'?'selected':'' ?>>gemini-2.0-flash (Recommended)</option>
+                        <option value="gemini-2.5-flash" <?= $geminiModel==='gemini-2.5-flash'?'selected':'' ?>>gemini-2.5-flash</option>
+                        <option value="gemini-1.5-flash" <?= $geminiModel==='gemini-1.5-flash'?'selected':'' ?>>gemini-1.5-flash</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="display: block; color: #cbd5e1; font-weight: 600; margin-bottom: 6px;">
+                        Groq API Key (Free Llama 3.3 70B Fallback)
+                        <span style="margin-left:8px; font-size:0.78rem; color:<?= $hasGroqKey ? '#34d399' : '#fbbf24' ?>;"><?= $hasGroqKey ? '● Configured' : '○ Optional' ?></span>
+                    </label>
+                    <input type="password" name="groq_api_key" autocomplete="off" placeholder="<?= $hasGroqKey ? '•••••••• (Leave blank to keep existing)' : 'Optional: Paste Groq API key (console.groq.com)...' ?>" style="width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(15,23,42,0.9); border: 1px solid rgba(255,255,255,0.15); color: #fff;">
+                </div>
+                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; padding-top: 22px;">
+                    <input type="checkbox" name="gemini_search_grounding" value="1" <?= $geminiSearchGrounding==='1'?'checked':'' ?> style="width: 18px; height: 18px; accent-color: #6366f1;">
+                    <span style="color: #cbd5e1; font-weight: 600;">Enable Real-Time Google Search Grounding (Latest Answers)</span>
                 </label>
             </div>
 

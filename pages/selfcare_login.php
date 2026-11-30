@@ -135,9 +135,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         // Increment failed attempts on known user
                         if ($user) {
-                            $attempts = (int)($user['failed_login_attempts'] ?? 0) + 1;
-                            $lockUntil = $attempts >= 5 ? date('Y-m-d H:i:s', time() + 15 * 60) : null;
-                            $pdo->prepare("UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?")->execute([$attempts, $lockUntil, $user['id']]);
+                            try {
+                                $attempts = (int)($user['failed_login_attempts'] ?? 0) + 1;
+                                $lockUntil = $attempts >= 5 ? date('Y-m-d H:i:s', time() + 15 * 60) : null;
+                                $pdo->prepare("UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?")->execute([$attempts, $lockUntil, $user['id']]);
+                            } catch (Throwable $eLock) {}
                         }
 
                         if (empty($error)) {

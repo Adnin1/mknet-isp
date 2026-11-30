@@ -1,37 +1,60 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../includes/lib/AdminPasswordPolicy.php';
 if (session_status() === PHP_SESSION_NONE) session_start();
+
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Referrer-Policy: no-referrer');
+
 $message = "";
 $messageType = "info";
 $reset = null;
 
-$token = (string)($_GET['token'] ?? $_POST['token'] ?? '');
+$token = trim((string)($_POST['token'] ?? $_GET['token'] ?? ''));
 if ($token !== '') {
   $tokenHash = hash('sha256', $token);
-  $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE token IN (?, ?) LIMIT 1");
-  $stmt->execute([$tokenHash, $token]);
+  $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE token = ? LIMIT 1");
+  $stmt->execute([$tokenHash]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
   if ($row && strtotime((string)$row['expires_at']) > time()) {
     $reset = $row;
-    if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       if (!csrf_verify()) {
         $message = "Session expired, please try again.";
         $messageType = "error";
       } else {
         $newpass = (string)($_POST['newpass'] ?? '');
-        $strengthErrors = validate_password_strength($newpass);
+        $strengthErrors = AdminPasswordPolicy::validate($newpass, (string)$reset['username']);
         if (!empty($strengthErrors)) {
-          $message = implode(' ', $strengthErrors);
+          $message = $strengthErrors[0];
           $messageType = "error";
         } else {
-          $hash = mknet_password_hash($newpass);
-          $stmt = $pdo->prepare("UPDATE admins SET password=? WHERE username=?");
-          $stmt->execute([$hash, $reset['username']]);
-          $pdo->prepare("DELETE FROM password_resets WHERE username=? OR token=?")->execute([$reset['username'], $reset['token']]);
-          $reset = null;
-          $message = "Password reset successful! You can now login.";
-          $messageType = "success";
+          try {
+            $hash = AdminPasswordPolicy::hash($newpass);
+            $pdo->beginTransaction();
+            $del = $pdo->prepare("DELETE FROM password_resets WHERE token = ?");
+            $del->execute([$tokenHash]);
+            if ($del->rowCount() !== 1) {
+              $pdo->rollBack();
+              $message = "Invalid or expired token.";
+              $messageType = "error";
+              $reset = null;
+            } else {
+              $stmt = $pdo->prepare("UPDATE admins SET password=? WHERE username=?");
+              $stmt->execute([$hash, $reset['username']]);
+              $pdo->commit();
+              $reset = null;
+              $message = "Password reset successful! You can now login.";
+              $messageType = "success";
+            }
+          } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+              $pdo->rollBack();
+            }
+            $message = "Unable to reset password right now.";
+            $messageType = "error";
+          }
         }
       }
     }

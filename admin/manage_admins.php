@@ -1,15 +1,12 @@
 <?php
 require_once __DIR__ . '/../config.php';
-if (session_status() === PHP_SESSION_NONE) session_start();
-if (!isset($_SESSION['admin_id'])) { header("Location: login.php"); exit; }
-if (!in_array(strtolower((string)($_SESSION['admin_role'] ?? '')), ['superadmin', 'super_admin', 'admin'], true)) {
-    http_response_code(403);
-    die('Forbidden: Administrator role required to manage admin accounts.');
-}
+require_once __DIR__ . '/../includes/lib/AdminAuth.php';
+require_once __DIR__ . '/../includes/lib/AdminPasswordPolicy.php';
+
+$currentAdmin = AdminAuth::requireSuperadmin($pdo);
 
 $message = '';
 $messageType = '';
-$generatedInviteLink = '';
 
 // Handle Admin Creation / Invitation / Password Reset / Deletion
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -19,122 +16,164 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         // Action: Generate Email Invitation Link
         if (isset($_POST['send_invitation'])) {
-            $email = trim($_POST['email'] ?? '');
-            $role = $_POST['role'] ?? 'admin';
+            $email = trim((string)($_POST['email'] ?? ''));
+            $role = strtolower(trim((string)($_POST['role'] ?? 'admin')));
 
-            if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $token = bin2hex(random_bytes(32));
-                $expiresAt = date('Y-m-d H:i:s', strtotime('+7 days'));
-
-                $stmt = $pdo->prepare("INSERT INTO admin_invitations (email, role, token, expires_at) VALUES (?, ?, ?, ?)");
-                $stmt->execute([$email, $role, $token, $expiresAt]);
-
-                $generatedInviteLink = absolute_url("admin/accept_invite.php?token=" . urlencode($token));
-
-                try {
-                    Mailer::send($email, "MK Net Admin Invitation", "Hello,\n\nYou have been invited to become an Admin on MK Net.\nRole: $role\n\nClick the link below to accept your invitation:\n$generatedInviteLink\n\nLink expires in 7 days.");
-                } catch (Throwable $t) {}
-
-                $message = "Invitation link generated successfully for '$email'!";
-                $messageType = "success";
-            } else {
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $message = "Valid email address is required.";
                 $messageType = "error";
+            } elseif (!AdminAuth::isValidRole($role)) {
+                $message = "Invalid administrator role selected.";
+                $messageType = "error";
+            } else {
+                $baseUrl = AdminPasswordPolicy::trustedBaseUrl();
+                if ($baseUrl === '') {
+                    $message = "Cannot send invitation: MKNET_APP_URL is not configured.";
+                    $messageType = "error";
+                } else {
+                    $rawToken = bin2hex(random_bytes(32));
+                    $tokenHash = hash('sha256', $rawToken);
+                    $expiresAt = date('Y-m-d H:i:s', strtotime('+7 days'));
+
+                    $stmt = $pdo->prepare("INSERT INTO admin_invitations (email, role, token, expires_at) VALUES (?, ?, ?, ?)");
+                    $stmt->execute([$email, $role, $tokenHash, $expiresAt]);
+
+                    $inviteLink = $baseUrl . "/admin/accept_invite.php?token=" . urlencode($rawToken);
+                    $mailSent = false;
+                    try {
+                        $mailSent = (bool)Mailer::send($email, "MK Net Admin Invitation", "MK Net Admin Invitation", "Hello,\n\nYou have been invited to become an Admin on MK Net.\nRole: $role\n\nClick the link below to accept your invitation:\n$inviteLink\n\nLink expires in 7 days.");
+                    } catch (Throwable $t) {
+                        app_log('auth', 'Admin invitation mail send failed for email=' . $email);
+                    }
+
+                    if ($mailSent) {
+                        $message = "Invitation email sent to '$email'.";
+                        $messageType = "success";
+                    } else {
+                        $message = "Invitation created, but email delivery failed. Check mail configuration.";
+                        $messageType = "error";
+                    }
+                }
             }
         }
 
         // Action: Direct Create Admin
         if (isset($_POST['create_admin'])) {
-            $username = trim($_POST['username'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
-            $role = $_POST['role'] ?? 'admin';
+            $username = trim((string)($_POST['username'] ?? ''));
+            $email = trim((string)($_POST['email'] ?? ''));
+            $password = (string)($_POST['password'] ?? '');
+            $role = strtolower(trim((string)($_POST['role'] ?? 'admin')));
 
-            $passErrors = validate_password_strength($password);
-            if ($username !== '' && empty($passErrors)) {
-                $hash = mknet_password_hash($password);
-                try {
-                    $stmt = $pdo->prepare("INSERT INTO admins (username, email, password, role) VALUES (?, ?, ?, ?)");
-                    $stmt->execute([$username, $email ?: null, $hash, $role]);
-                    $message = "Admin account '$username' created successfully!";
-                    $messageType = "success";
-                } catch (PDOException $ex) {
-                    $message = "Error: Username or email already exists.";
-                    $messageType = "error";
-                }
-            } else {
-                $message = !empty($passErrors) ? implode(' ', $passErrors) : "Username is required.";
+            if ($username === '') {
+                $message = "Username is required.";
                 $messageType = "error";
+            } elseif (!AdminAuth::isValidRole($role)) {
+                $message = "Invalid administrator role selected.";
+                $messageType = "error";
+            } else {
+                $passErrors = AdminPasswordPolicy::validate($password, $username);
+                if ($passErrors !== []) {
+                    $message = $passErrors[0];
+                    $messageType = "error";
+                } else {
+                    try {
+                        $hash = AdminPasswordPolicy::hash($password);
+                        $stmt = $pdo->prepare("INSERT INTO admins (username, email, password, role) VALUES (?, ?, ?, ?)");
+                        $stmt->execute([$username, $email ?: null, $hash, $role]);
+                        $message = "Admin account '$username' created successfully!";
+                        $messageType = "success";
+                    } catch (PDOException $ex) {
+                        $message = "Error: Username or email already exists.";
+                        $messageType = "error";
+                    } catch (Throwable $ex) {
+                        $message = "Unable to create admin account.";
+                        $messageType = "error";
+                    }
+                }
             }
         }
 
         // Action: Change Admin Password
         if (isset($_POST['change_password'])) {
             $targetAdminId = (int)$_POST['admin_id'];
-            $newPassword = $_POST['new_password'] ?? '';
-            $passErrors = validate_password_strength($newPassword);
+            $newPassword = (string)($_POST['new_password'] ?? '');
+            $uStmt = $pdo->prepare("SELECT username FROM admins WHERE id = ? LIMIT 1");
+            $uStmt->execute([$targetAdminId]);
+            $targetUsername = (string)($uStmt->fetchColumn() ?: '');
 
-            if (empty($passErrors)) {
-                $newHash = mknet_password_hash($newPassword);
-                $stmt = $pdo->prepare("UPDATE admins SET password = ? WHERE id = ?");
-                $stmt->execute([$newHash, $targetAdminId]);
-                $message = "Password updated successfully for Admin ID #$targetAdminId!";
-                $messageType = "success";
-            } else {
-                $message = implode(' ', $passErrors);
+            if ($targetUsername === '') {
+                $message = "Target admin account not found.";
                 $messageType = "error";
+            } else {
+                $passErrors = AdminPasswordPolicy::validate($newPassword, $targetUsername);
+                if ($passErrors !== []) {
+                    $message = $passErrors[0];
+                    $messageType = "error";
+                } else {
+                    try {
+                        $newHash = AdminPasswordPolicy::hash($newPassword);
+                        $stmt = $pdo->prepare("UPDATE admins SET password = ? WHERE id = ?");
+                        $stmt->execute([$newHash, $targetAdminId]);
+                        $message = "Password updated successfully for Admin ID #$targetAdminId!";
+                        $messageType = "success";
+                    } catch (Throwable $ex) {
+                        $message = "Unable to update admin password.";
+                        $messageType = "error";
+                    }
+                }
             }
         }
 
         // Action: Delete Admin
         if (isset($_POST['delete_admin'])) {
+            $currentAdmin = AdminAuth::requireSuperadmin($pdo);
             $targetAdminId = (int)$_POST['admin_id'];
-            if ($targetAdminId === (int)$_SESSION['admin_id']) {
-                $message = "You cannot delete your own logged-in admin account!";
-                $messageType = "error";
-            } else {
-                $stmt = $pdo->prepare("DELETE FROM admins WHERE id = ?");
-                $stmt->execute([$targetAdminId]);
+            $delRes = AdminAuth::deleteAdminSafely($pdo, (int)$currentAdmin['id'], $targetAdminId);
+            if ($delRes['ok']) {
                 $message = "Admin account removed successfully.";
                 $messageType = "success";
+            } else {
+                $message = $delRes['error'];
+                $messageType = "error";
             }
         }
     }
 }
 
 // Fetch all admins safely
-$adminCols = $pdo->query("SHOW COLUMNS FROM admins")->fetchAll(PDO::FETCH_COLUMN);
 $selectFields = ['id', 'username'];
-if (in_array('email', $adminCols)) $selectFields[] = 'email';
-if (in_array('role', $adminCols)) $selectFields[] = 'role';
-if (in_array('created_at', $adminCols)) $selectFields[] = 'created_at';
+try {
+    $adminCols = $pdo->query("SHOW COLUMNS FROM admins")->fetchAll(PDO::FETCH_COLUMN);
+    if (in_array('email', $adminCols)) $selectFields[] = 'email';
+    if (in_array('role', $adminCols)) $selectFields[] = 'role';
+    if (in_array('created_at', $adminCols)) $selectFields[] = 'created_at';
+} catch (Throwable $e) {
+    $selectFields = ['id', 'username', 'email', 'role', 'created_at'];
+}
 
 $admins = $pdo->query("SELECT " . implode(', ', $selectFields) . " FROM admins ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC);
 
-// Fetch pending invitations
-$pendingInvitations = $pdo->query("SELECT * FROM admin_invitations WHERE status='pending' AND expires_at >= NOW() ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+// Fetch pending invitations safely
+$pendingInvitations = [];
+try {
+    $nowStmt = $pdo->prepare("SELECT * FROM admin_invitations WHERE status='pending' AND expires_at >= ? ORDER BY id DESC");
+    $nowStmt->execute([date('Y-m-d H:i:s')]);
+    $pendingInvitations = $nowStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $eInv) {
+    $pendingInvitations = [];
+}
 
 include __DIR__ . '/header.php';
 ?>
 
 <div class="main-content" style="padding: 24px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-        <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">🛡️ Admin User & Password Management</h2>
+        <h2 style="margin: 0; font-size: 1.6rem;">Admin User &amp; Password Management</h2>
     </div>
 
     <?php if ($message): ?>
         <div style="padding: 14px 20px; border-radius: 8px; margin-bottom: 20px; background: <?= $messageType==='error'?'rgba(239,68,68,0.2)':'rgba(16,185,129,0.2)' ?>; border: 1px solid <?= $messageType==='error'?'#ef4444':'#10b981' ?>; color: <?= $messageType==='error'?'#fca5a5':'#6ee7b7' ?>;">
             <?= h($message) ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if ($generatedInviteLink): ?>
-        <div style="padding: 16px 20px; border-radius: 12px; margin-bottom: 20px; background: rgba(99,102,241,0.2); border: 1px solid #6366f1; color: #fff;">
-            <strong>📬 Admin Invitation Link Generated:</strong>
-            <div style="display: flex; gap: 10px; margin-top: 8px;">
-                <input type="text" readonly id="inviteLinkInput" value="<?= h($generatedInviteLink) ?>" style="width: 100%; padding: 10px; border-radius: 8px; background: rgba(15,23,42,0.9); border: 1px solid rgba(255,255,255,0.2); color: #34d399; font-weight: 700; font-size: 0.9rem;">
-                <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('inviteLinkInput').value); alert('Invitation link copied to clipboard!');" style="background: #10b981; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; white-space: nowrap;">Copy Link</button>
-            </div>
         </div>
     <?php endif; ?>
 

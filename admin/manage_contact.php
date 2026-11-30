@@ -39,14 +39,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_notes'])) {
     }
 }
 
-$submissions = $pdo->query("SELECT * FROM contact_submissions ORDER BY id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+$submissions = [];
+try {
+    $submissions = $pdo->query("SELECT * FROM contact_submissions ORDER BY id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $message = $message ?: 'Contact submissions table not initialized yet. Run System Updates -> Apply Migrations.';
+}
 
 include __DIR__ . '/header.php';
 ?>
 
 <div class="main-content" style="padding: 24px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-        <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">✉️ Contact Submissions Manager</h2>
+        <h2 style="margin: 0; font-size: 1.6rem;">Contact Submissions Manager</h2>
     </div>
 
     <?php if ($message): ?>

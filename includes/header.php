@@ -56,7 +56,7 @@ if (!isset($ogImage) || empty($ogImage)) {
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-<link rel="stylesheet" href="<?= base_url('assets/style.css?v=20261110-responsive-01') ?>">
+<link rel="stylesheet" href="<?= base_url('assets/style.css?v=20261126-04') ?>">
 <script>
 window.MKNET_BASE_URL = '<?= base_url() ?>';
 </script>
@@ -81,9 +81,7 @@ body {
 }
 
 .site-header {
-  background: rgba(9, 13, 22, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(9, 13, 22, 0.96);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding: 10px 20px;
   position: sticky;
@@ -134,8 +132,7 @@ body {
   position: absolute;
   top: 100%;
   right: 0;
-  background: rgba(15, 23, 42, 0.95);
-  backdrop-filter: blur(16px);
+  background: rgba(15, 23, 42, 0.98);
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 14px;
   min-width: 220px;
@@ -232,6 +229,9 @@ body {
   }
   .site-header nav.mobile-open {
     display: block !important;
+    max-height: 75vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     animation: fadeInDown 0.25s ease-out forwards;
   }
   .site-header nav ul {
@@ -505,20 +505,44 @@ body.light-mode .site-header nav a:hover {
   color: #4f46e5 !important;
   box-shadow: 0 2px 8px rgba(99, 102, 241, 0.12) !important;
 }
+body.light-mode .site-header nav a.btn-header-glow,
+body.light-mode .site-header nav a.btn-header-glow:hover {
+  color: #ffffff !important;
+  background: #4f46e5 !important;
+}
 
-/* Premium Light Mode Cards & Panels */
+/* Premium Light Mode Cards, Sections & Panels */
 body.light-mode .card,
 body.light-mode .form-card,
+body.light-mode .glass-card,
+body.light-mode .package-card,
+body.light-mode .packages-hero-container,
 body.light-mode div[style*="background: #1e293b"],
+body.light-mode div[style*="background:#1e293b"],
 body.light-mode div[style*="background:rgba(30,41,59"],
-body.light-mode div[style*="background: rgba(30, 41, 59"] {
-  background: rgba(255, 255, 255, 0.92) !important;
+body.light-mode div[style*="background: rgba(30, 41, 59"],
+body.light-mode div[style*="background: #0f172a"],
+body.light-mode div[style*="background:#0f172a"],
+body.light-mode div[style*="background:rgba(15,23,42"],
+body.light-mode div[style*="background: rgba(15,23,42"],
+body.light-mode div[style*="background: rgba(15, 23, 42"],
+body.light-mode div[style*="background:rgba(11,15,25"],
+body.light-mode div[style*="background: rgba(11, 15, 25"],
+body.light-mode section[style*="background"],
+body.light-mode .pkg-toolbar,
+body.light-mode .telemetry-chip,
+body.light-mode .modal-content {
+  background: rgba(255, 255, 255, 0.96) !important;
   backdrop-filter: blur(16px) !important;
   color: #0f172a !important;
-  border: 1px solid rgba(226, 232, 240, 0.9) !important;
-  box-shadow: 0 10px 30px -5px rgba(99, 102, 241, 0.08), 0 4px 12px rgba(15, 23, 42, 0.03) !important;
+  border: 1px solid rgba(203, 213, 225, 0.9) !important;
+  box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.07), 0 4px 12px rgba(15, 23, 42, 0.03) !important;
   border-radius: 20px !important;
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+body.light-mode .packages-hero-container {
+  border-radius: 0 !important;
+  background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 100%) !important;
 }
 
 body.light-mode .card:hover {
@@ -527,26 +551,106 @@ body.light-mode .card:hover {
   box-shadow: 0 12px 30px -5px rgba(99, 102, 241, 0.15), 0 4px 12px rgba(15, 23, 42, 0.04) !important;
 }
 
-/* Light Mode Typography & Accents */
-body.light-mode h1, 
-body.light-mode h2, 
-body.light-mode h3, 
-body.light-mode h4 {
+/* Light Mode Typography & Accents — eliminate invisible white-on-white text */
+body.light-mode h1,
+body.light-mode h2,
+body.light-mode h3,
+body.light-mode h4,
+body.light-mode h5,
+body.light-mode h6,
+body.light-mode strong,
+body.light-mode li,
+body.light-mode [style*="color:#fff"]:not(.btn):not(.btn-header-glow):not(.logo-badge):not([style*="linear-gradient"]):not(#mknetAssistantToggle):not(#mknetAssistantHead *):not(.mknet-msg-user):not(.mknet-chat-action-btn),
+body.light-mode [style*="color: #fff"]:not(.btn):not(.btn-header-glow):not(.logo-badge):not([style*="linear-gradient"]):not(#mknetAssistantToggle):not(#mknetAssistantHead *):not(.mknet-msg-user):not(.mknet-chat-action-btn),
+body.light-mode [style*="color:#ffffff"]:not(.btn):not(.btn-header-glow):not(.logo-badge):not([style*="linear-gradient"]):not(#mknetAssistantToggle):not(#mknetAssistantHead *),
+body.light-mode [style*="color: #ffffff"]:not(.btn):not(.btn-header-glow):not(.logo-badge):not([style*="linear-gradient"]):not(#mknetAssistantToggle):not(#mknetAssistantHead *),
+body.light-mode [style*="color:#f8fafc"],
+body.light-mode [style*="color: #f8fafc"],
+body.light-mode [style*="color:#f1f5f9"],
+body.light-mode [style*="color: #f1f5f9"],
+body.light-mode [style*="color:#e2e8f0"],
+body.light-mode [style*="color: #e2e8f0"],
+body.light-mode [style*="color:#cbd5e1"],
+body.light-mode [style*="color: #cbd5e1"] {
   color: #0f172a !important;
-  letter-spacing: -0.02em !important;
 }
 
-body.light-mode p, 
-body.light-mode label, 
-body.light-mode span[style*="color: #94a3b8"],
-body.light-mode div[style*="color: #94a3b8"] {
+body.light-mode p,
+body.light-mode label,
+body.light-mode small,
+body.light-mode [style*="color:#94a3b8"],
+body.light-mode [style*="color: #94a3b8"],
+body.light-mode [style*="color:#64748b"],
+body.light-mode [style*="color: #64748b"] {
   color: #475569 !important;
 }
 
 body.light-mode span[style*="color: #a5b4fc"],
-body.light-mode div[style*="color: #a5b4fc"] {
-  color: #4f46e5 !important;
+body.light-mode div[style*="color: #a5b4fc"],
+body.light-mode [style*="color:#a5b4fc"],
+body.light-mode [style*="color: #818cf8"],
+body.light-mode [style*="color:#818cf8"] {
+  color: #4338ca !important;
   font-weight: 700 !important;
+}
+body.light-mode [style*="color:#34d399"],
+body.light-mode [style*="color: #34d399"],
+body.light-mode [style*="color:#6ee7b7"],
+body.light-mode [style*="color: #6ee7b7"] {
+  color: #047857 !important;
+}
+body.light-mode [style*="color:#38bdf8"],
+body.light-mode [style*="color: #38bdf8"] {
+  color: #0369a1 !important;
+}
+body.light-mode [style*="color:#fbbf24"],
+body.light-mode [style*="color: #fbbf24"] {
+  color: #b45309 !important;
+}
+body.light-mode [style*="color:#f472b6"],
+body.light-mode [style*="color: #f472b6"] {
+  color: #be185d !important;
+}
+body.light-mode [style*="color:#fca5a5"],
+body.light-mode [style*="color: #fca5a5"] {
+  color: #b91c1c !important;
+}
+
+body.light-mode .mobile-nav-toggle {
+  background: rgba(99, 102, 241, 0.12) !important;
+  border-color: rgba(99, 102, 241, 0.35) !important;
+  color: #4338ca !important;
+}
+
+body.light-mode footer,
+body.light-mode .site-footer {
+  background: #ffffff !important;
+  color: #475569 !important;
+  border-top: 1px solid rgba(203, 213, 225, 0.9) !important;
+}
+
+body.light-mode table th,
+body.light-mode .table th {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border-bottom-color: #cbd5e1 !important;
+}
+
+body.light-mode table td,
+body.light-mode .table td {
+  color: #1e293b !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+body.light-mode .table-responsive {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .btn-secondary {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
 }
 
 /* Light Mode Form Elements & Inputs */

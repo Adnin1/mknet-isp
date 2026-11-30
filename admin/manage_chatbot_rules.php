@@ -28,7 +28,12 @@ if($_SERVER['REQUEST_METHOD']=='POST'){
   die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$rules = $pdo->query("SELECT * FROM chatbot_rules ORDER BY created_at DESC")->fetchAll();
+$rules = [];
+try {
+  $rules = $pdo->query("SELECT * FROM chatbot_rules ORDER BY created_at DESC")->fetchAll();
+} catch (Throwable $e) {
+  $message = $message ?: "Knowledge base table not initialized yet. Run System Updates -> Apply Migrations.";
+}
 ?>
 <?php include __DIR__ . '/header.php'; ?>
 

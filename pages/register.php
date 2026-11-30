@@ -83,26 +83,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$packageId) {
       $errors[] = "Please select an internet package.";
     } else {
-      $chkPkg = $pdo->prepare("SELECT id, name, speed_mbps FROM packages WHERE id=? AND visible=1 LIMIT 1");
-      $chkPkg->execute([$packageId]);
-      $selectedPackage = $chkPkg->fetch(PDO::FETCH_ASSOC);
-      if (!$selectedPackage) {
-        $errors[] = "The selected package is currently unavailable. Please choose another.";
+      try {
+        $chkPkg = $pdo->prepare("SELECT id, name, speed_mbps FROM packages WHERE id=? AND visible=1 LIMIT 1");
+        $chkPkg->execute([$packageId]);
+        $selectedPackage = $chkPkg->fetch(PDO::FETCH_ASSOC);
+        if (!$selectedPackage) {
+          $errors[] = "The selected package is currently unavailable. Please choose another.";
+        }
+      } catch (Throwable $ePkgChk) {
+        $errors[] = "Package catalog is temporarily unavailable. Please try again shortly.";
       }
     }
 
     // Duplicate email and phone checks
     if (empty($errors)) {
-      $chkEmail = $pdo->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
-      $chkEmail->execute([$old['email']]);
-      if ($chkEmail->fetch()) {
-        $errors[] = "An account with this email address already exists. Please log in instead.";
-      }
+      try {
+        $chkEmail = $pdo->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+        $chkEmail->execute([$old['email']]);
+        if ($chkEmail->fetch()) {
+          $errors[] = "An account with this email address already exists. Please log in instead.";
+        }
 
-      $chkPhone = $pdo->prepare("SELECT id FROM users WHERE phone = ? LIMIT 1");
-      $chkPhone->execute([$normalizedPhone]);
-      if ($chkPhone->fetch()) {
-        $errors[] = "An account with this phone number already exists. Please log in instead.";
+        $chkPhone = $pdo->prepare("SELECT id FROM users WHERE phone = ? LIMIT 1");
+        $chkPhone->execute([$normalizedPhone]);
+        if ($chkPhone->fetch()) {
+          $errors[] = "An account with this phone number already exists. Please log in instead.";
+        }
+      } catch (Throwable $eDupChk) {
+        $errors[] = "Account verification is temporarily unavailable. Please try again shortly.";
       }
     }
 
@@ -126,79 +134,108 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $speedMbps = (int)($selectedPackage['speed_mbps'] ?? 20);
 
-        // Insert new user
-        $insUser = $pdo->prepare(
-          "INSERT INTO users (
-            name, full_name, email, phone, password, password_hash,
-            package_speed_mbps, package_id, referral_code, referred_by_user_id,
-            account_status, service_status, installation_address, service_area,
-            created_at
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,'pending_verification','pending_activation',?,?,NOW())"
-        );
-        $insUser->execute([
-          $old['name'],
-          $old['name'],
-          $old['email'],
-          $normalizedPhone,
-          $hash,
-          $hash,
-          $speedMbps,
-          $packageId,
-          $myReferralCode,
-          $referredBy,
-          $old['installation_address'],
-          $old['service_area'] ?: 'General Coverage'
-        ]);
+        // Inspect actual `users` columns so registration succeeds even if live DB schema lags migrations
+        $userCols = [];
+        try {
+          $colStmt = $pdo->query("SHOW COLUMNS FROM users");
+          if ($colStmt) {
+            foreach ($colStmt->fetchAll(PDO::FETCH_ASSOC) as $colRow) {
+              if (!empty($colRow['Field'])) {
+                $userCols[(string)$colRow['Field']] = true;
+              }
+            }
+          }
+        } catch (Throwable $eCols) {}
+
+        $insertMap = [
+          'name'                 => $old['name'],
+          'full_name'            => $old['name'],
+          'email'                => $old['email'],
+          'phone'                => $normalizedPhone,
+          'password'             => $hash,
+          'password_hash'        => $hash,
+          'package_speed_mbps'   => $speedMbps,
+          'package_id'           => $packageId,
+          'referral_code'        => $myReferralCode,
+          'referred_by_user_id'  => $referredBy,
+          'account_status'       => 'pending_verification',
+          'service_status'       => 'pending_activation',
+          'installation_address' => $old['installation_address'],
+          'service_area'         => $old['service_area'] ?: 'General Coverage',
+        ];
+        if ($userCols !== []) {
+          $insertMap = array_intersect_key($insertMap, $userCols);
+        }
+        if (empty($insertMap['email']) || empty($insertMap['password'])) {
+          throw new RuntimeException('Core users columns missing.');
+        }
+        $colNames = array_keys($insertMap);
+        $placeholders = implode(',', array_fill(0, count($colNames), '?'));
+        $insSql = "INSERT INTO users (" . implode(', ', $colNames) . ", created_at) VALUES ($placeholders, NOW())";
+        if ($userCols !== [] && empty($userCols['created_at'])) {
+          $insSql = "INSERT INTO users (" . implode(', ', $colNames) . ") VALUES ($placeholders)";
+        }
+        $insUser = $pdo->prepare($insSql);
+        $insUser->execute(array_values($insertMap));
 
         $userId = (int)$pdo->lastInsertId();
 
         // Assign stable unique Customer ID: MK-0001XXXX
         $customerId = 'MK-' . str_pad((string)$userId, 8, '0', STR_PAD_LEFT);
-        $pdo->prepare("UPDATE users SET customer_id = ? WHERE id = ?")->execute([$customerId, $userId]);
+        if ($userCols === [] || !empty($userCols['customer_id'])) {
+          try {
+            $pdo->prepare("UPDATE users SET customer_id = ? WHERE id = ?")->execute([$customerId, $userId]);
+          } catch (Throwable $eCid) {}
+        }
 
-        // Create initial Service Order
-        $orderNumber = 'SO-' . date('Ym') . '-' . str_pad((string)$userId, 5, '0', STR_PAD_LEFT);
-        $insOrder = $pdo->prepare(
-          "INSERT INTO service_orders (
-            order_number, user_id, package_id, status,
-            installation_address, service_area,
-            welcome_benefits_applied, free_installation, free_equipment, free_package_change
-          ) VALUES (?,?,?,'submitted',?,?,1,1,1,1)"
-        );
-        $insOrder->execute([
-          $orderNumber,
-          $userId,
-          $packageId,
-          $old['installation_address'],
-          $old['service_area'] ?: 'General Coverage'
-        ]);
-        $orderId = (int)$pdo->lastInsertId();
+        $pdo->commit();
 
-        // Create Installation Job in 'not_scheduled' status
-        $insJob = $pdo->prepare(
-          "INSERT INTO installation_jobs (
-            service_order_id, user_id, status, notes
-          ) VALUES (?,?,'not_scheduled','Welcome connection requested. Free standard installation and ONU/router assigned.')"
-        );
-        $insJob->execute([$orderId, $userId]);
+        // Auxiliary onboarding records (non-blocking if optional tables are not yet migrated)
+        try {
+          $orderNumber = 'SO-' . date('Ym') . '-' . str_pad((string)$userId, 5, '0', STR_PAD_LEFT);
+          $insOrder = $pdo->prepare(
+            "INSERT INTO service_orders (
+              order_number, user_id, package_id, status,
+              installation_address, service_area,
+              welcome_benefits_applied, free_installation, free_equipment, free_package_change
+            ) VALUES (?,?,?,'submitted',?,?,1,1,1,1)"
+          );
+          $insOrder->execute([
+            $orderNumber,
+            $userId,
+            $packageId,
+            $old['installation_address'],
+            $old['service_area'] ?: 'General Coverage'
+          ]);
+          $orderId = (int)$pdo->lastInsertId();
+
+          $insJob = $pdo->prepare(
+            "INSERT INTO installation_jobs (
+              service_order_id, user_id, status, notes
+            ) VALUES (?,?,'not_scheduled','Welcome connection requested. Free standard installation and ONU/router assigned.')"
+          );
+          $insJob->execute([$orderId, $userId]);
+        } catch (Throwable $eOrd) {}
 
         // Referral record
         if ($referredBy) {
-          $insRef = $pdo->prepare(
-            "INSERT INTO referrals (referrer_user_id, referred_user_id, code, referral_code, status, reward_amount, created_at)
-             VALUES (?,?,?,?,'pending',0.00,NOW())"
-          );
-          $insRef->execute([$referredBy, $userId, $refCode, $refCode]);
-
-          if (class_exists('Notifier')) {
-            Notifier::send(
-              $pdo,
-              $referredBy,
-              'New Referral Registered!',
-              $old['name'] . ' joined using your referral code. Reward will qualify upon first invoice payment.',
-              'referral'
+          try {
+            $insRef = $pdo->prepare(
+              "INSERT INTO referrals (referrer_user_id, referred_user_id, code, referral_code, status, reward_amount, created_at)
+               VALUES (?,?,?,?,'pending',0.00,NOW())"
             );
-          }
+            $insRef->execute([$referredBy, $userId, $refCode, $refCode]);
+
+            if (class_exists('Notifier')) {
+              Notifier::send(
+                $pdo,
+                $referredBy,
+                'New Referral Registered!',
+                $old['name'] . ' joined using your referral code. Reward will qualify upon first invoice payment.',
+                'referral'
+              );
+            }
+          } catch (Throwable $eRef) {}
         }
 
         // Email verification token
@@ -208,17 +245,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               ->execute([$userId, hash('sha256', $rawToken), date('Y-m-d H:i:s', time() + 86400)]);
         } catch (Throwable $t) {}
 
-        if (class_exists('Notifier')) {
-          Notifier::send(
-            $pdo,
-            $userId,
-            'Welcome to MK Net ISP!',
-            'Your Customer ID is ' . $customerId . '. Your installation order has been received.',
-            'welcome'
-          );
-        }
-
-        $pdo->commit();
+        try {
+          if (class_exists('Notifier')) {
+            Notifier::send(
+              $pdo,
+              $userId,
+              'Welcome to MK Net ISP!',
+              'Your Customer ID is ' . $customerId . '. Your installation order has been received.',
+              'welcome'
+            );
+          }
+        } catch (Throwable $eNotif) {}
 
         // Successful registration: establish secure session with regenerated ID
         session_regenerate_id(true);
@@ -247,14 +284,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 include __DIR__ . '/../includes/header.php';
 
-$packages = $pdo->query("SELECT id, name, speed_mbps, price_bdt, category FROM packages WHERE visible=1 ORDER BY speed_mbps ASC")->fetchAll(PDO::FETCH_ASSOC);
+$packages = [];
+try {
+  $packages = $pdo->query("SELECT id, name, speed_mbps, price_bdt, category FROM packages WHERE visible=1 ORDER BY speed_mbps ASC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $ePkgs) {
+  $packages = [];
+}
 ?>
 
 <main class="container" style="padding: 40px 20px; max-width: 800px; margin: 0 auto;">
 
   <!-- Header Title & Welcome Benefits Strip -->
   <div style="text-align: center; margin-bottom: 30px;">
-    <h1 style="font-size: 2.2rem; font-weight: 800; color: #fff; margin-bottom: 8px;">
+    <h1 style="font-size: 2.2rem; font-weight: 800; margin-bottom: 8px;">
       Register New Internet Connection
     </h1>
     <p style="color: #94a3b8; font-size: 1rem;">

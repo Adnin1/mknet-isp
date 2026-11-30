@@ -4,6 +4,9 @@
   <ul class="menu">
     <li style="font-size: 0.75rem; color: #64748b; font-weight: 800; text-transform: uppercase; margin: 12px 0 4px 12px; letter-spacing: 1px;">Core Management</li>
     <li><a href="dashboard.php"><i class="fa-solid fa-chart-pie" style="color:#818cf8;"></i> Dashboard Overview</a></li>
+    <?php if (isset($currentAdmin['role']) && strtolower((string)$currentAdmin['role']) === 'superadmin'): ?>
+    <li><a href="manage_admins.php"><i class="fa-solid fa-user-shield" style="color:#38bdf8;"></i> Admin Users & Invites</a></li>
+    <?php endif; ?>
     <li><a href="manage_users.php"><i class="fa-solid fa-users" style="color:#38bdf8;"></i> Customers & Subscribers</a></li>
     <li><a href="manage_packages.php"><i class="fa-solid fa-box-open" style="color:#34d399;"></i> Internet Packages</a></li>
     <li><a href="manage_billing.php"><i class="fa-solid fa-credit-card" style="color:#fbbf24;"></i> Payments & Billing</a></li>
@@ -26,8 +29,8 @@
     <li><a href="manage_whatsapp.php" style="color:#25d366; font-weight:800;"><i class="fa-brands fa-whatsapp"></i> WhatsApp Cloud Control</a></li>
     <li><a href="manage_tickets.php"><i class="fa-solid fa-headset" style="color:#ec4899;"></i> Support Tickets</a></li>
     <li><a href="manage_contact.php"><i class="fa-solid fa-envelope" style="color:#60a5fa;"></i> Contact Submissions</a></li>
-    <li><a href="manage_chatbot_rules.php"><i class="fa-solid fa-robot" style="color:#a78bfa;"></i> AI Chatbot Knowledge</a></li>
-    <li><a href="manage_chatbot.php"><i class="fa-solid fa-comments" style="color:#818cf8;"></i> Live Chatbot Logs</a></li>
+    <li><a href="ai_rules.php"><i class="fa-solid fa-robot" style="color:#a78bfa;"></i> AI Assistant Knowledge</a></li>
+    <li><a href="ai_logs.php"><i class="fa-solid fa-comments" style="color:#818cf8;"></i> Live AI Logs</a></li>
 
     <li style="font-size: 0.75rem; color: #64748b; font-weight: 800; text-transform: uppercase; margin: 16px 0 4px 12px; letter-spacing: 1px;">System Governance</li>
     <li><a href="manage_admins.php"><i class="fa-solid fa-user-shield" style="color:#c084fc;"></i> Admin Staff & RBAC</a></li>

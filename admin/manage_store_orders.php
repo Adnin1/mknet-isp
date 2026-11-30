@@ -74,24 +74,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Fetch store orders with items and user details
-$stmt = $pdo->query(
-    "SELECT so.*,
-            u.customer_id, u.name AS user_name, u.phone AS user_phone, u.email AS user_email,
-            i.amount AS invoice_amount, i.status AS invoice_status,
-            (SELECT GROUP_CONCAT(CONCAT(p.name, ' (x', soi.quantity, ' @ ', soi.unit_price, ' BDT)') SEPARATOR '; ')
+// Fetch store orders with items and user details (portable across MariaDB & SQLite)
+$orders = [];
+try {
+    $stmt = $pdo->query(
+        "SELECT so.*,
+                u.customer_id, u.name AS user_name, u.phone AS user_phone, u.email AS user_email,
+                i.amount AS invoice_amount, i.status AS invoice_status
+         FROM store_orders so
+         JOIN users u ON so.user_id = u.id
+         LEFT JOIN invoices i ON so.invoice_id = i.id
+         ORDER BY so.id DESC LIMIT 100"
+    );
+    $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($orders) {
+        $itemStmt = $pdo->prepare(
+            "SELECT soi.quantity, soi.unit_price, soi.assigned_serial, p.name
              FROM store_order_items soi
              JOIN products p ON soi.product_id = p.id
-             WHERE soi.order_id = so.id) AS items_description,
-            (SELECT GROUP_CONCAT(soi.assigned_serial SEPARATOR ', ')
-             FROM store_order_items soi
-             WHERE soi.order_id = so.id AND soi.assigned_serial IS NOT NULL) AS current_serials
-     FROM store_orders so
-     JOIN users u ON so.user_id = u.id
-     LEFT JOIN invoices i ON so.invoice_id = i.id
-     ORDER BY so.id DESC LIMIT 100"
-);
-$orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
+             WHERE soi.order_id = ?"
+        );
+        foreach ($orders as &$ord) {
+            $itemStmt->execute([(int)$ord['id']]);
+            $oItems = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+            $descParts = [];
+            $serialParts = [];
+            foreach ($oItems as $oi) {
+                $descParts[] = $oi['name'] . ' (x' . $oi['quantity'] . ' @ ' . $oi['unit_price'] . ' BDT)';
+                if (!empty($oi['assigned_serial'])) {
+                    $serialParts[] = $oi['assigned_serial'];
+                }
+            }
+            $ord['items_description'] = implode('; ', $descParts);
+            $ord['current_serials'] = implode(', ', $serialParts);
+        }
+        unset($ord);
+    }
+} catch (Throwable $e) {
+    $error = $error ?: ('Store orders table not initialized yet. Run System Updates -> Apply Migrations.');
+}
 
 $pageTitle = 'Hardware Store Orders & Fulfilment — MK Net Admin';
 include __DIR__ . '/header.php';

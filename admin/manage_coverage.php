@@ -43,13 +43,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id']) && ctype
     die('Destructive actions are prohibited via GET. Please submit via POST with CSRF.');
 }
 
-$rows = $pdo->query("SELECT * FROM coverage_areas ORDER BY district ASC, upazila ASC")->fetchAll(PDO::FETCH_ASSOC);
+$rows = [];
+try {
+    $rows = $pdo->query("SELECT * FROM coverage_areas ORDER BY district ASC, upazila ASC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $message = $message ?: 'Coverage areas table not initialized yet. Run System Updates -> Apply Migrations.';
+    $messageType = $messageType ?: 'error';
+}
 
 include __DIR__ . '/header.php';
 ?>
 
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-    <h2 style="margin: 0; color: #fff; font-size: 1.8rem;">📍 Manage Network Coverage Areas</h2>
+    <h2 style="margin: 0; font-size: 1.6rem;">Manage Network Coverage Areas</h2>
 </div>
 
 <?php if ($message): ?>

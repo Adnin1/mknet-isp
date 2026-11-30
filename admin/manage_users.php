@@ -96,14 +96,19 @@ if ($editId) {
 }
 
 $search = trim((string)($_GET['q'] ?? ''));
-if ($search !== '') {
-  $stmt = $pdo->prepare("SELECT * FROM users WHERE email LIKE ? OR full_name LIKE ? OR phone LIKE ? ORDER BY id DESC");
-  $like = "%$search%";
-  $stmt->execute([$like, $like, $like]);
-} else {
-  $stmt = $pdo->query("SELECT * FROM users ORDER BY id DESC LIMIT 100");
+$users = [];
+try {
+  if ($search !== '') {
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE email LIKE ? OR full_name LIKE ? OR phone LIKE ? ORDER BY id DESC");
+    $like = "%$search%";
+    $stmt->execute([$like, $like, $like]);
+  } else {
+    $stmt = $pdo->query("SELECT * FROM users ORDER BY id DESC LIMIT 100");
+  }
+  $users = $stmt->fetchAll();
+} catch (Throwable $eUsers) {
+  $users = [];
 }
-$users = $stmt->fetchAll();
 ?>
 <?php include __DIR__ . '/header.php'; ?>
 
