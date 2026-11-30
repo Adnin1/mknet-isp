@@ -30,7 +30,9 @@ final class AdminPasswordPolicy
     ];
 
     /**
-     * Validate UTF-8 and apply Unicode NFC normalization when ext-intl Normalizer is available.
+     * Validate UTF-8 and apply deterministic Unicode NFC normalization.
+     * Uses ext-intl Normalizer::FORM_C when available and falls back to pure-PHP UnicodeNfc::normalize()
+     * so intl=0 and intl=1 runtimes produce identical normalized bytes.
      * Spaces are preserved verbatim per NIST SP 800-63B-4.
      */
     public static function normalize(string $password): string
@@ -47,7 +49,8 @@ final class AdminPasswordPolicy
             return $normalized;
         }
 
-        return $password;
+        require_once __DIR__ . '/UnicodeNfc.php';
+        return UnicodeNfc::normalize($password);
     }
 
     /**

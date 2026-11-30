@@ -175,6 +175,19 @@ check("AdminPasswordPolicy::hash uses \$argon2id\$", str_starts_with($policyHash
 check("AdminPasswordPolicy::verify validates correct passphrase", AdminPasswordPolicy::verify('my secure passphrase 2026', $policyHash));
 check("AdminPasswordPolicy::verify rejects wrong passphrase", !AdminPasswordPolicy::verify('wrong passphrase 2026', $policyHash));
 
+$nfcPass = "caf\u{00E9} \u{09A1}\u{09BC} \u{00C5} pass 2026";
+$nfdPass = "cafe\u{0301} \u{09A1}\u{09BC} \u{212B} pass 2026";
+check("AdminPasswordPolicy::normalize converts NFD, Bengali U+09DC exclusion, and U+212B to NFC", AdminPasswordPolicy::normalize($nfdPass) === $nfcPass && AdminPasswordPolicy::normalize("\u{09DC}") === "\u{09A1}\u{09BC}");
+$nfcHash = AdminPasswordPolicy::hash($nfcPass);
+$nfdHash = AdminPasswordPolicy::hash($nfdPass);
+check("NFC hash verifies NFD input (cross-runtime parity)", AdminPasswordPolicy::verify($nfdPass, $nfcHash));
+check("NFD hash verifies NFC input (cross-runtime parity)", AdminPasswordPolicy::verify($nfcPass, $nfdHash));
+$legacyUnnormalizedHash = password_hash($nfdPass, PASSWORD_ARGON2ID);
+check("Legacy un-normalized NFD hash still verifies via dual-check", AdminPasswordPolicy::verify($nfdPass, $legacyUnnormalizedHash));
+check("14-codepoint NFC from 15-codepoint NFD is rejected (<15 NFC)", AdminPasswordPolicy::validate("cafe\u{0301}1234567890", 'secadmin') !== []);
+check("15-codepoint NFC from NFD is accepted", AdminPasswordPolicy::validate("cafe\u{0301}12345678901", 'secadmin') === []);
+check("128-codepoint NFC accepted, 129-codepoint rejected", AdminPasswordPolicy::validate(str_repeat("\u{00E9}", 128), 'secadmin') === [] && AdminPasswordPolicy::validate(str_repeat("\u{00E9}", 129), 'secadmin') !== []);
+
 // Build isolated HTTP SAPI test harness backed by SQLite
 $sapiDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mknet_auth_sapi_' . bin2hex(random_bytes(4));
 mkdir($sapiDir . '/admin', 0777, true);
@@ -235,6 +248,7 @@ PHP;
 file_put_contents($sapiDir . '/config.php', $testConfig);
 copy($pr2Root . '/includes/lib/AdminAuth.php', $sapiDir . '/includes/lib/AdminAuth.php');
 copy($pr2Root . '/includes/lib/AdminPasswordPolicy.php', $sapiDir . '/includes/lib/AdminPasswordPolicy.php');
+copy($pr2Root . '/includes/lib/UnicodeNfc.php', $sapiDir . '/includes/lib/UnicodeNfc.php');
 foreach (['login.php', 'logout.php', 'forgot_password.php', 'reset_password.php', 'accept_invite.php', 'manage_admins.php'] as $f) {
     copy($pr2Root . '/admin/' . $f, $sapiDir . '/admin/' . $f);
 }
