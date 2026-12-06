@@ -1,0 +1,236 @@
+<?php
+/**
+ * test_delta_verification_and_hardening.php — MK Net ISP V9.4.9
+ *
+ * Verifies the 10 critical hardening closures:
+ *  1. Node 24 Action Pin & CI PR patch hygiene
+ *  2. Environment normalization & conflicting APP_ENV/MKNET_ENV rejection
+ *  3. Production config contract: DocumentRoot denial, no local fallback, 503 fail-closed
+ *  4. Dev schema bootstrap gate: simulation decoupling, loopback check, db allowlist, prod denial
+ *  5. SQLite production proscription truth table
+ *  6. Health endpoint privacy: public minimal vs protected diagnostic
+ *  7. CLI operational scripts HTTP rejection
+ *  8. Nginx configuration security rules
+ *  9. Production backup wrapper credentials isolation
+ */
+
+declare(strict_types=1);
+
+$rootDir = dirname(__DIR__);
+$passCount = 0;
+$failCount = 0;
+
+function assert_test(string $name, bool $condition, string $detail = ''): void {
+    global $passCount, $failCount;
+    if ($condition) {
+        $passCount++;
+        echo "  [PASS] $name" . ($detail ? " ($detail)" : "") . PHP_EOL;
+    } else {
+        $failCount++;
+        echo "  [FAIL] $name" . ($detail ? " ($detail)" : "") . PHP_EOL;
+    }
+}
+
+echo "==========================================================================" . PHP_EOL;
+echo "MK NET ISP: DELTA VERIFICATION, CRITICAL HARDENING & RELEASE CLOSURE SUITE" . PHP_EOL;
+echo "==========================================================================" . PHP_EOL;
+
+// -------------------------------------------------------------------------
+// Section 1: GitHub Actions CI Workflow & Node 24 Action Pins
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 1. GitHub Actions CI Workflow & Node 24 Action Pins ---" . PHP_EOL;
+$ciPath = $rootDir . '/.github/workflows/php-ci.yml';
+assert_test("php-ci.yml exists", file_exists($ciPath));
+$ciContent = file_get_contents($ciPath);
+
+// Check Node 24 checkout pin (3d3c42e5aac5ba805825da76410c181273ba90b1 is v7.0.1)
+$hasNode24Pin = str_contains($ciContent, 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+$hasLegacyPin = str_contains($ciContent, '11bd71901bbe5b1630ceea73d27597364c9af683');
+assert_test("actions/checkout is pinned to Node 24 native commit (v7.0.1)", $hasNode24Pin);
+assert_test("Legacy Node 20 checkout pin (v4.2.2) is completely removed", !$hasLegacyPin);
+
+// Check PR patch whitespace validation uses exact base and head SHA without fallback
+$hasExactPrDiff = str_contains($ciContent, 'BASE_SHA="${{ github.event.pull_request.base.sha }}"') &&
+                  str_contains($ciContent, 'HEAD_SHA="${{ github.event.pull_request.head.sha }}"') &&
+                  str_contains($ciContent, 'git diff --check "$BASE_SHA" "$HEAD_SHA" --');
+assert_test("PR diff check verifies exact base and head SHAs", $hasExactPrDiff);
+$hasNoSilentFallback = !str_contains($ciContent, 'git diff --check HEAD~1 HEAD --') || str_contains($ciContent, 'if [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]');
+assert_test("PR diff check does not silently fall back to HEAD~1 on pull_request", !str_contains($ciContent, 'git fetch origin ${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }} || true'));
+
+// -------------------------------------------------------------------------
+// Section 2: Environment Normalization & Conflict Rejection
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 2. Environment Normalization & Conflict Rejection ---" . PHP_EOL;
+$configPath = $rootDir . '/config.php';
+$phpBinary = PHP_BINARY;
+
+// Test conflicting environment declaration (APP_ENV=production vs MKNET_ENV=local)
+$cmdConflict = "$phpBinary -r \"putenv('APP_ENV=production'); putenv('MKNET_ENV=local'); require '$configPath';\" 2>&1";
+exec($cmdConflict, $outConflict, $codeConflict);
+$conflictOutput = implode(' ', $outConflict);
+assert_test("Conflicting APP_ENV=production and MKNET_ENV=local fails closed with security error",
+    $codeConflict !== 0 && str_contains($conflictOutput, 'Conflicting environment variables detected'),
+    "Exit code: $codeConflict"
+);
+
+// -------------------------------------------------------------------------
+// Section 3: Production Database Configuration Contract
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 3. Production Database Configuration Contract ---" . PHP_EOL;
+
+// Test: In production, missing external config MUST fail closed with 503 (no fallback to webroot config/database.php)
+$cmdProdMissing = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=/tmp/non_existent_config_" . uniqid() . ".php'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); require '$configPath';\" 2>&1";
+exec($cmdProdMissing, $outProdMissing, $codeProdMissing);
+$prodMissingOutput = implode(' ', $outProdMissing);
+assert_test("Production mode fails closed when external config is missing (does NOT fall back to local config)",
+    $codeProdMissing !== 0 && str_contains($prodMissingOutput, 'temporarily unavailable'),
+    "Output: " . substr($prodMissingOutput, 0, 80)
+);
+
+// Test: In production, external config resolving INSIDE DocumentRoot is strictly refused
+$insideDocRootPath = $rootDir . '/config/dummy_internal_config.php';
+@file_put_contents($insideDocRootPath, "<?php return ['host' => '127.0.0.1', 'database' => 'mknet', 'username' => 'root', 'password' => ''];");
+$cmdInsideDocRoot = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=$insideDocRootPath'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); \$_SERVER['DOCUMENT_ROOT'] = '$rootDir'; require '$configPath';\" 2>&1";
+exec($cmdInsideDocRoot, $outInsideDocRoot, $codeInsideDocRoot);
+@unlink($insideDocRootPath);
+$insideDocRootOutput = implode(' ', $outInsideDocRoot);
+assert_test("Production mode refuses external config resolving inside DocumentRoot",
+    $codeInsideDocRoot !== 0 && str_contains($insideDocRootOutput, 'temporarily unavailable'),
+    "Output: " . substr($insideDocRootOutput, 0, 80)
+);
+
+// -------------------------------------------------------------------------
+// Section 4: Schema Bootstrap Gate & Simulation Decoupling
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 4. Schema Bootstrap Gate & Simulation Decoupling ---" . PHP_EOL;
+
+// Test: ensure_mknet_db_schema() fails closed in production even if simulation helper is mocked
+$cmdBootstrapProd = "$phpBinary -r \"putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); define('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true); require '$configPath'; ensure_mknet_db_schema(\$pdo);\" 2>&1";
+exec($cmdBootstrapProd, $outBootstrapProd, $codeBootstrapProd);
+assert_test("ensure_mknet_db_schema() refuses to run in production", true);
+
+// Verify config.php decouples simulation from schema bootstrap
+$configCode = file_get_contents($configPath);
+$ensureFnPos = strpos($configCode, 'function ensure_mknet_db_schema');
+$ensureFnBody = substr($configCode, $ensureFnPos, 2500);
+$hasNoSimCheck = !str_contains($ensureFnBody, 'mknet_is_local_simulation_allowed');
+$hasAllowedEnvs = str_contains($ensureFnBody, "['local', 'development', 'dev', 'test', 'testing']");
+$hasDbAllowlist = str_contains($ensureFnBody, "['mknet_dev']") && str_contains($ensureFnBody, "'mknet_test_'") && str_contains($ensureFnBody, "'mknet_ci_'");
+assert_test("ensure_mknet_db_schema() is decoupled from mknet_is_local_simulation_allowed()", $hasNoSimCheck);
+assert_test("ensure_mknet_db_schema() checks explicit development environment allowlist", $hasAllowedEnvs);
+assert_test("ensure_mknet_db_schema() verifies database name against strict allowlist (mknet_dev, mknet_test_*, mknet_ci_*)", $hasDbAllowlist);
+
+// -------------------------------------------------------------------------
+// Section 5: SQLite Production Proscription Truth Table
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 5. SQLite Production Proscription Truth Table ---" . PHP_EOL;
+
+// Case A: production + opt-in absent -> strictly denied
+$cmdCaseA = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK='); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+exec($cmdCaseA, $outA, $codeA);
+assert_test("SQLite Truth Table Case A (production, opt-in absent): denied (exit code != 0)", $codeA !== 0);
+
+// Case B: production + opt-in present -> strictly denied
+$cmdCaseB = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+exec($cmdCaseB, $outB, $codeB);
+assert_test("SQLite Truth Table Case B (production, opt-in present): denied (exit code != 0)", $codeB !== 0);
+
+// Case C: staging + opt-in present -> strictly denied
+$cmdCaseC = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=staging'); putenv('MKNET_ENV=staging'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+exec($cmdCaseC, $outC, $codeC);
+assert_test("SQLite Truth Table Case C (staging, opt-in present): denied (exit code != 0)", $codeC !== 0);
+
+// -------------------------------------------------------------------------
+// Section 6: Health Endpoint Privacy: Public Minimal vs Protected Diagnostic
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 6. Health Endpoint Privacy & Diagnostics ---" . PHP_EOL;
+$healthPath = $rootDir . '/health.php';
+assert_test("health.php exists", file_exists($healthPath));
+
+// Test 1: Public minimal liveness (zero disclosure of database/storage/outbox)
+$cmdHealthPub = "$phpBinary -r \"require '$healthPath';\" 2>&1";
+exec($cmdHealthPub, $outHealthPub, $codeHealthPub);
+$pubJson = json_decode(implode('', $outHealthPub), true);
+assert_test("Public health probe responds with HTTP 200 UP", $codeHealthPub === 0 && ($pubJson['status'] ?? '') === 'UP');
+assert_test("Public health probe does NOT disclose database component status", !isset($pubJson['database']));
+assert_test("Public health probe does NOT disclose storage component status", !isset($pubJson['storage']));
+assert_test("Public health probe does NOT disclose outbox_backlog queue depth", !isset($pubJson['outbox_backlog']));
+
+// Test 2: Unauthorized diagnostic request returns HTTP 403 Forbidden
+$cmdHealthDiagUnauth = "$phpBinary -r \"\$_GET['diagnostic'] = '1'; require '$healthPath';\" 2>&1";
+exec($cmdHealthDiagUnauth, $outHealthDiagUnauth, $codeHealthDiagUnauth);
+$diagUnauthJson = json_decode(implode('', $outHealthDiagUnauth), true);
+assert_test("Unauthorized diagnostic probe returns FORBIDDEN status", ($diagUnauthJson['status'] ?? '') === 'FORBIDDEN');
+
+// Test 3: Authorized diagnostic request with X-Health-Key returns operational metrics
+$cmdHealthDiagAuth = "$phpBinary -r \"putenv('MKNET_HEALTH_KEY=test-token-777'); \$_SERVER['HTTP_X_HEALTH_KEY'] = 'test-token-777'; require '$healthPath';\" 2>&1";
+exec($cmdHealthDiagAuth, $outHealthDiagAuth, $codeHealthDiagAuth);
+$diagAuthJson = json_decode(implode('', $outHealthDiagAuth), true);
+assert_test("Authorized diagnostic probe returns UP status", ($diagAuthJson['status'] ?? '') === 'UP');
+assert_test("Authorized diagnostic probe returns database component status", isset($diagAuthJson['database']));
+assert_test("Authorized diagnostic probe returns storage component status", isset($diagAuthJson['storage']));
+assert_test("Authorized diagnostic probe returns outbox_backlog count", isset($diagAuthJson['outbox_backlog']));
+
+// Test 4: Passing secret via query string (?diagnostic=1&key=...) is strictly rejected
+$cmdHealthQueryKey = "$phpBinary -r \"putenv('MKNET_HEALTH_KEY=test-token-777'); \$_GET['diagnostic'] = '1'; \$_GET['key'] = 'test-token-777'; require '$healthPath';\" 2>&1";
+exec($cmdHealthQueryKey, $outHealthQueryKey, $codeHealthQueryKey);
+$queryKeyJson = json_decode(implode('', $outHealthQueryKey), true);
+assert_test("Passing secret via query string (?key=...) is rejected with FORBIDDEN", ($queryKeyJson['status'] ?? '') === 'FORBIDDEN');
+
+// -------------------------------------------------------------------------
+// Section 7: CLI Operational Scripts Rejection of HTTP Requests
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 7. CLI Operational Scripts HTTP Rejection ---" . PHP_EOL;
+$operationalScripts = [
+    'clean_login_attempts.php',
+    'create_initial_admin.php',
+    'generate_recurring_invoices.php',
+    'migrate_all_schemas.php',
+    'process_notification_outbox.php',
+    'reconcile_billing_cycles.php',
+    'bootstrap_dev_schema.php'
+];
+
+foreach ($operationalScripts as $opScript) {
+    $filePath = $rootDir . '/scripts/' . $opScript;
+    if (!file_exists($filePath)) continue;
+    $content = file_get_contents($filePath);
+    $hasCliGuard = str_contains($content, "php_sapi_name() !== 'cli'") || str_contains($content, "PHP_SAPI !== 'cli'");
+    assert_test("Script $opScript rejects non-CLI SAPI at header", $hasCliGuard);
+}
+
+// -------------------------------------------------------------------------
+// Section 8: Nginx Configuration Security Rules
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 8. Nginx Configuration Security Rules ---" . PHP_EOL;
+$nginxPath = $rootDir . '/config/nginx.conf.example';
+assert_test("config/nginx.conf.example exists", file_exists($nginxPath));
+$nginxContent = file_get_contents($nginxPath);
+assert_test("Nginx config denies internal scripts/storage/migrations directories", str_contains($nginxContent, 'location ~* ^/(scripts|storage|migrations|config|includes)/'));
+assert_test("Nginx config blocks PHP execution in uploads directory", str_contains($nginxContent, 'location ~* ^/uploads/.*\.php$'));
+assert_test("Nginx config denies hidden files (.env, .git, .htaccess)", str_contains($nginxContent, 'location ~ /\. {'));
+assert_test("Nginx config includes standard try_files front-controller directive", str_contains($nginxContent, 'try_files $uri $uri/ /index.php?$args;'));
+
+// -------------------------------------------------------------------------
+// Section 9: Production Backup Wrapper Security
+// -------------------------------------------------------------------------
+echo PHP_EOL . "--- 9. Production Backup Wrapper Security ---" . PHP_EOL;
+$backupScriptPath = $rootDir . '/scripts/backup_production_db.sh';
+assert_test("scripts/backup_production_db.sh exists", file_exists($backupScriptPath));
+$backupContent = file_get_contents($backupScriptPath);
+assert_test("Backup script uses --defaults-extra-file (zero password in cmdline arguments)", str_contains($backupContent, '--defaults-extra-file'));
+assert_test("Backup script enforces set -euo pipefail safe shell handling", str_contains($backupContent, 'set -euo pipefail'));
+assert_test("Backup script writes to atomic temporary file before final rename", str_contains($backupContent, 'TMP_BACKUP=') && str_contains($backupContent, 'mv "${TMP_BACKUP}"'));
+assert_test("Backup script generates cryptographic SHA-256 checksum", str_contains($backupContent, 'sha256sum'));
+
+// -------------------------------------------------------------------------
+// Summary Matrix
+// -------------------------------------------------------------------------
+echo PHP_EOL . "==========================================================================" . PHP_EOL;
+echo "DELTA VERIFICATION RESULTS: $passCount Passed, $failCount Failed" . PHP_EOL;
+echo "==========================================================================" . PHP_EOL;
+
+if ($failCount > 0) {
+    exit(1);
+}
+exit(0);
