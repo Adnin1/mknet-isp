@@ -187,6 +187,9 @@ check("Legacy un-normalized NFD hash still verifies via dual-check", AdminPasswo
 check("14-codepoint NFC from 15-codepoint NFD is rejected (<15 NFC)", AdminPasswordPolicy::validate("cafe\u{0301}1234567890", 'secadmin') !== []);
 check("15-codepoint NFC from NFD is accepted", AdminPasswordPolicy::validate("cafe\u{0301}12345678901", 'secadmin') === []);
 check("128-codepoint NFC accepted, 129-codepoint rejected", AdminPasswordPolicy::validate(str_repeat("\u{00E9}", 128), 'secadmin') === [] && AdminPasswordPolicy::validate(str_repeat("\u{00E9}", 129), 'secadmin') !== []);
+check("64-codepoint NFC accepted", AdminPasswordPolicy::validate(str_repeat("\u{00E9}", 64), 'secadmin') === []);
+check("Invalid UTF-8 rejected by AdminPasswordPolicy", AdminPasswordPolicy::validate("\xFF\xFEinvalid_utf8_pass", 'secadmin') !== [] && !AdminPasswordPolicy::verify("\xFF\xFEinvalid", $nfcHash));
+check("Oversized >16KB password rejected cleanly", AdminPasswordPolicy::validate(str_repeat("a", 17000), 'secadmin') !== []);
 
 // Build isolated HTTP SAPI test harness backed by SQLite
 $sapiDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mknet_auth_sapi_' . bin2hex(random_bytes(4));

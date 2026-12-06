@@ -2,11 +2,12 @@
 declare(strict_types=1);
 
 /**
- * Deterministic pure-PHP Unicode NFC (Canonical Decomposition + Canonical Composition)
- * fallback for runtimes without ext-intl Normalizer::FORM_C.
+ * Deterministic pure-PHP Unicode 18.0.0 NFC (UAX #15)
+ * generated from official UnicodeData.txt & DerivedNormalizationProps.txt.
  */
 final class UnicodeNfc
 {
+    public const MAX_INPUT_BYTES = 16384;
     private const CCC = [
         768=>230,
         769=>230,
@@ -175,6 +176,8 @@ final class UnicodeNfc
         1476=>230,
         1477=>220,
         1479=>18,
+        1480=>10,
+        1481=>21,
         1552=>230,
         1553=>230,
         1554=>230,
@@ -468,6 +471,40 @@ final class UnicodeNfc
         6860=>230,
         6861=>230,
         6862=>230,
+        6863=>230,
+        6864=>230,
+        6865=>230,
+        6866=>230,
+        6867=>230,
+        6868=>230,
+        6869=>230,
+        6870=>230,
+        6871=>230,
+        6872=>230,
+        6873=>230,
+        6874=>230,
+        6875=>230,
+        6876=>230,
+        6877=>220,
+        6878=>230,
+        6879=>230,
+        6880=>230,
+        6881=>230,
+        6882=>230,
+        6883=>230,
+        6884=>230,
+        6885=>230,
+        6886=>220,
+        6887=>230,
+        6888=>230,
+        6889=>230,
+        6890=>230,
+        6891=>234,
+        6892=>230,
+        6893=>230,
+        6894=>220,
+        6895=>220,
+        6896=>230,
         6964=>7,
         6980=>9,
         7019=>230,
@@ -742,6 +779,23 @@ final class UnicodeNfc
         68973=>230,
         69291=>230,
         69292=>230,
+        69323=>230,
+        69324=>220,
+        69325=>220,
+        69326=>230,
+        69327=>230,
+        69360=>220,
+        69361=>220,
+        69362=>220,
+        69363=>230,
+        69364=>220,
+        69365=>230,
+        69366=>220,
+        69367=>230,
+        69368=>230,
+        69369=>230,
+        69370=>220,
+        69371=>220,
         69373=>220,
         69374=>220,
         69375=>220,
@@ -838,6 +892,8 @@ final class UnicodeNfc
         94192=>6,
         94193=>6,
         113822=>1,
+        119079=>220,
+        119080=>220,
         119141=>216,
         119142=>216,
         119143=>1,
@@ -871,6 +927,14 @@ final class UnicodeNfc
         119362=>230,
         119363=>230,
         119364=>230,
+        119376=>216,
+        119377=>216,
+        119378=>216,
+        119387=>1,
+        119388=>1,
+        119391=>216,
+        119424=>216,
+        119425=>216,
         122880=>230,
         122881=>230,
         122882=>230,
@@ -928,6 +992,11 @@ final class UnicodeNfc
         124143=>230,
         124398=>230,
         124399=>220,
+        124643=>230,
+        124646=>230,
+        124654=>230,
+        124655=>230,
+        124661=>230,
         125136=>220,
         125137=>220,
         125138=>220,
@@ -3992,6 +4061,12 @@ final class UnicodeNfc
 
     public static function normalize(string $s): string
     {
+        if (strlen($s) > self::MAX_INPUT_BYTES) {
+            throw new \InvalidArgumentException('Input exceeds maximum allowed UTF-8 byte length.');
+        }
+        if (preg_match('//u', $s) !== 1) {
+            throw new \InvalidArgumentException('Input must be valid UTF-8.');
+        }
         if (preg_match('/[^\x00-\x7F]/', $s) !== 1) {
             return $s;
         }
@@ -4049,7 +4124,7 @@ final class UnicodeNfc
     {
         $nfd = [];
         foreach ($cps as $cp) {
-            self::decomposeChar($cp, $nfd);
+            self::decomposeChar($cp, $nfd, 0);
         }
         $n = count($nfd);
         for ($i = 1; $i < $n; $i++) {
@@ -4069,8 +4144,11 @@ final class UnicodeNfc
     }
 
     /** @param int[] $out */
-    private static function decomposeChar(int $cp, array &$out): void
+    private static function decomposeChar(int $cp, array &$out, int $depth): void
     {
+        if ($depth > 16) {
+            throw new \RuntimeException('Unicode decomposition recursion limit exceeded.');
+        }
         if ($cp >= 0xAC00 && $cp <= 0xD7A3) {
             $sIndex = $cp - 0xAC00;
             $l = 0x1100 + intdiv($sIndex, 588);
@@ -4085,7 +4163,7 @@ final class UnicodeNfc
         }
         if (isset(self::DECOMP[$cp])) {
             foreach (self::DECOMP[$cp] as $sub) {
-                self::decomposeChar($sub, $out);
+                self::decomposeChar($sub, $out, $depth + 1);
             }
             return;
         }
