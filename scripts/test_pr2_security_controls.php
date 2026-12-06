@@ -191,6 +191,13 @@ check("64-codepoint NFC accepted", AdminPasswordPolicy::validate(str_repeat("\u{
 check("Invalid UTF-8 rejected by AdminPasswordPolicy", AdminPasswordPolicy::validate("\xFF\xFEinvalid_utf8_pass", 'secadmin') !== [] && !AdminPasswordPolicy::verify("\xFF\xFEinvalid", $nfcHash));
 check("Oversized >16KB password rejected cleanly", AdminPasswordPolicy::validate(str_repeat("a", 17000), 'secadmin') !== []);
 
+[$rcCustNfc, $outCustNfc] = runPhpWithEnv(
+    "require '{$cfgFile}'; echo (mknet_normalize_unicode(\"cafe\\u{0301} \\u{212B}\") === \"caf\\u{00E9} \\u{00C5}\" && validate_password_strength(\"cafe\\u{0301}1234567890\") !== [] && validate_password_strength(\"cafe\\u{0301}12345678901\") === [] && password_verify(\"caf\\u{00E9} pass 2026 99\", mknet_password_hash(\"cafe\\u{0301} pass 2026 99\"))) ? 'CUST_NFC_OK' : 'CUST_NFC_FAIL';",
+    ['MKNET_ENV' => 'development', 'MKNET_DEV_SQLITE_PATH' => $sapiDb = (sys_get_temp_dir() . '/cust_nfc_' . bin2hex(random_bytes(3)) . '.sqlite')]
+);
+@unlink($sapiDb);
+check("Customer mknet_normalize_unicode/validate_password_strength/mknet_password_hash enforce deterministic NFC", str_contains($outCustNfc, 'CUST_NFC_OK'));
+
 // Build isolated HTTP SAPI test harness backed by SQLite
 $sapiDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mknet_auth_sapi_' . bin2hex(random_bytes(4));
 mkdir($sapiDir . '/admin', 0777, true);

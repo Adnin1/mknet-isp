@@ -58,24 +58,28 @@ if (file_exists($bootstrapPath)) {
 $legacyScriptPath = $rootDir . '/scripts/auto_sync' . '_live.py';
 assert_test("Legacy auto-sync script is quarantined / absent from scripts/", !file_exists($legacyScriptPath));
 
-// Test 4: deploy_live.py default invocation withholds live FTP upload
-$cmdDeployLive = 'python ' . escapeshellarg($rootDir . '/scripts/deploy_live.py') . ' 2>&1';
-$outDeployLive = (string)shell_exec($cmdDeployLive);
-$liveGuardWithheld = (strpos($outDeployLive, '[DEPLOYMENT GUARD] Live FTP upload withheld') !== false) ||
-                     (strpos($outDeployLive, '0 files uploaded to live host') !== false);
-assert_test("deploy_live.py withholds upload by default under guardrails", $liveGuardWithheld);
-
-// Test 5: deploy_targeted_updates.py default invocation withholds live FTP upload
-$cmdDeployTargeted = 'python ' . escapeshellarg($rootDir . '/scripts/deploy_targeted_updates.py') . ' 2>&1';
-$outDeployTargeted = (string)shell_exec($cmdDeployTargeted);
-$targetedGuardWithheld = (strpos($outDeployTargeted, '[DEPLOYMENT GUARD] Automatic/un-gated FTP deployment is blocked') !== false);
-assert_test("deploy_targeted_updates.py withholds upload by default under guardrails", $targetedGuardWithheld);
-
-// Test 6: deploy_hardening_updates.py default invocation withholds live FTP upload
-$cmdDeployHardening = 'python ' . escapeshellarg($rootDir . '/scripts/deploy_hardening_updates.py') . ' 2>&1';
-$outDeployHardening = (string)shell_exec($cmdDeployHardening);
-$hardeningGuardWithheld = (strpos($outDeployHardening, '[DEPLOYMENT GUARD] Automatic/un-gated FTP deployment is blocked') !== false);
-assert_test("deploy_hardening_updates.py withholds upload by default under guardrails", $hardeningGuardWithheld);
+// Test 4-6: Legacy FTP deployment scripts are either absent from clean candidate or withhold upload by default
+$deployGuards = [
+    'deploy_live.py' => ['[DEPLOYMENT GUARD] Live FTP upload withheld', '0 files uploaded to live host'],
+    'deploy_targeted_updates.py' => ['[DEPLOYMENT GUARD] Automatic/un-gated FTP deployment is blocked'],
+    'deploy_hardening_updates.py' => ['[DEPLOYMENT GUARD] Automatic/un-gated FTP deployment is blocked'],
+];
+foreach ($deployGuards as $scriptName => $markers) {
+    $scriptPath = $rootDir . '/scripts/' . $scriptName;
+    if (!file_exists($scriptPath)) {
+        assert_test("{$scriptName} is safely absent from clean release candidate", true);
+        continue;
+    }
+    $out = (string)shell_exec('python ' . escapeshellarg($scriptPath) . ' 2>&1');
+    $ok = false;
+    foreach ($markers as $m) {
+        if (strpos($out, $m) !== false) {
+            $ok = true;
+            break;
+        }
+    }
+    assert_test("{$scriptName} withholds upload by default under guardrails", $ok);
+}
 
 // Test 7: Verify no scripts contain automated git push origin main or force push
 $scriptsDir = $rootDir . '/scripts';

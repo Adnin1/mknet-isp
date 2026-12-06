@@ -286,7 +286,8 @@ if (!function_exists('mknet_normalize_unicode')) {
                 return $norm;
             }
         }
-        return $str;
+        require_once __DIR__ . '/includes/lib/UnicodeNfc.php';
+        return UnicodeNfc::normalize($str);
     }
 }
 
