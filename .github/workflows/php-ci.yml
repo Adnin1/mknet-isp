@@ -75,11 +75,15 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo, pdo_sqlite, pdo_mysql, curl, json, mbstring, openssl, fileinfo, gd, intl
+          extensions: pdo, pdo_sqlite, pdo_mysql, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
           coverage: none
 
-      - name: Print Installed PHP Runtime Version
-        run: php -v
+      - name: Print Installed PHP Runtime & Extensions
+        run: |
+          php -v
+          php -m
+          php --ri intl
+          php -r "if (!defined('Normalizer::FORM_C') || !class_exists('Normalizer')) { fwrite(STDERR, 'Normalizer::FORM_C missing\n'); exit(1); } echo 'Normalizer::FORM_C=OK\n';"
 
       - name: Recursive PHP Syntax Lint
         run: |
@@ -149,11 +153,15 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: '8.2'
-          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
           coverage: none
 
-      - name: Print Installed PHP Runtime Version
-        run: php -v
+      - name: Print Installed PHP & MariaDB Versions
+        run: |
+          php -v
+          php -m
+          php --ri intl
+          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet_ci_test;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
 
       - name: Bootstrap Schema & Run Security Tests (MariaDB 10.4)
         run: |
@@ -219,11 +227,15 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: '8.3'
-          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
           coverage: none
 
-      - name: Print Installed PHP Runtime Version
-        run: php -v
+      - name: Print Installed PHP & MariaDB Versions
+        run: |
+          php -v
+          php -m
+          php --ri intl
+          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet_ci_test;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
 
       - name: Bootstrap Schema & Run Security Tests (MariaDB 10.11 LTS)
         run: |
@@ -292,11 +304,16 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl
+          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
           coverage: none
 
-      - name: Print Installed PHP Runtime Version
-        run: php -v
+      - name: Print Installed PHP & MariaDB Versions
+        run: |
+          php -v
+          php -m
+          php --ri intl
+          php -r "if (!defined('Normalizer::FORM_C') || !class_exists('Normalizer')) { fwrite(STDERR, 'Normalizer::FORM_C missing\n'); exit(1); } echo 'Normalizer::FORM_C=OK\n';"
+          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet_ci_test;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
 
       - name: Bootstrap Schema & Run Security Tests (MariaDB 11.4 LTS)
         run: |
