@@ -517,7 +517,7 @@ mkdir($ddlDir, 0777, true);
 $ddlSqlite = $ddlDir . DIRECTORY_SEPARATOR . 'ddl_probe.sqlite';
 touch($ddlSqlite);
 $ddlProbe = $ddlDir . DIRECTORY_SEPARATOR . 'probe.php';
-file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DB_HOST=127.0.0.1');\nputenv('MKNET_DB_NAME=nonexistent_ddl_probe_db');\nputenv('MKNET_DB_USER=invalid_probe');\nputenv('MKNET_DB_PASSWORD=invalid');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
+file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('APP_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DB_HOST=127.0.0.1');\nputenv('MKNET_DB_NAME=nonexistent_ddl_probe_db');\nputenv('MKNET_DB_USER=invalid_probe');\nputenv('MKNET_DB_PASSWORD=invalid');\nputenv('DB_HOST=127.0.0.1');\nputenv('DB_NAME=nonexistent_ddl_probe_db');\nputenv('DB_USER=invalid_probe');\nputenv('DB_PASS=invalid');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
 $sockDdl = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 $nameDdl = stream_socket_get_name($sockDdl, false);
 fclose($sockDdl);
@@ -535,12 +535,13 @@ for ($wDdl = 0; $wDdl < 30; $wDdl++) {
     }
     usleep(100000);
 }
-$ddlOut = (string)@file_get_contents("http://127.0.0.1:{$portDdl}/probe.php");
+$ddlCtx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
+$ddlOut = (string)@file_get_contents("http://127.0.0.1:{$portDdl}/probe.php", false, $ddlCtx);
 if (is_resource($procDdl)) { proc_terminate($procDdl); proc_close($procDdl); }
 @unlink($ddlProbe);
 @unlink($ddlSqlite);
 @rmdir($ddlDir);
-check("Web SAPI blocks ensure_mknet_db_schema() even with dev opt-in (0 tables created)", trim($ddlOut) === 'TABLES=0');
+check("Web SAPI blocks ensure_mknet_db_schema() even with dev opt-in (0 tables created, got '" . trim($ddlOut) . "')", trim($ddlOut) === 'TABLES=0');
 
 $pdoCheck = null;
 if (is_resource($proc)) {
