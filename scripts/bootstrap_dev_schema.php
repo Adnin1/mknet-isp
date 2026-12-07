@@ -120,6 +120,45 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
           `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        // 3b. Base users, packages, and invoices tables for clean CI/dev databases
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `users` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `name` varchar(100) NOT NULL DEFAULT 'Subscriber',
+          `email` varchar(100) NOT NULL DEFAULT 'user@test.com',
+          `phone` varchar(20) NOT NULL DEFAULT '01700000000',
+          `username` varchar(50) NOT NULL DEFAULT 'sub1',
+          `password` varchar(255) NOT NULL DEFAULT '',
+          `account_status` enum('active','inactive','suspended','pending') NOT NULL DEFAULT 'pending',
+          `service_status` enum('active','inactive','suspended','pending') NOT NULL DEFAULT 'pending',
+          `package_id` int(11) DEFAULT NULL,
+          `package_expires_at` datetime DEFAULT NULL,
+          `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `packages` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `name` varchar(100) NOT NULL DEFAULT 'Standard',
+          `price` decimal(12,2) NOT NULL DEFAULT 500.00,
+          `duration_days` int(11) NOT NULL DEFAULT 30,
+          `speed` varchar(50) NOT NULL DEFAULT '20Mbps',
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `invoices` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `user_id` int(11) NOT NULL,
+          `amount` decimal(12,2) NOT NULL DEFAULT 500.00,
+          `status` enum('pending','paid','cancelled','refunded') NOT NULL DEFAULT 'pending',
+          `payment_method` varchar(50) DEFAULT 'manual_admin',
+          `package_id` int(11) DEFAULT NULL,
+          `duration_days` int(11) DEFAULT 30,
+          `meta` text DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
         // 4. Ensure `packages` columns exist
         $cols = $pdo->query("SHOW COLUMNS FROM `packages`")->fetchAll(PDO::FETCH_COLUMN);
         if (!in_array('category', $cols)) {
