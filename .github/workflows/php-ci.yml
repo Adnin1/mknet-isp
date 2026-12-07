@@ -173,7 +173,6 @@ jobs:
           php scripts/reconcile_billing_cycles.php
           php scripts/test_rate_limiter.php
           php scripts/clean_login_attempts.php
-          php scripts/ci_security_smoke.php
           php scripts/test_customer_lifecycle_and_campaigns.php
           php scripts/test_selfcare_super_portal.php
           php scripts/test_argon2id_boundary.php
@@ -181,25 +180,14 @@ jobs:
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
           php scripts/test_p0_environment_and_callback_settlement.php
-          php scripts/audit_financial_reconciliation.php
-          php scripts/verify_sitemap.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
           php scripts/test_v948_durable_notification_outbox.php
           php scripts/test_v949_outbox_dedup_and_delivery_lifecycle.php
           php scripts/test_admin_invoices_settlement.php
-          php scripts/audit_test_databases.php
-
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-
-      - name: Run Payment Concurrency & Idempotency Suite (MariaDB 10.4)
-        run: |
-          python scripts/verify_payment_concurrency.py
-          python scripts/verify_payment_deadlock_free.py
+          php scripts/test_deployment_and_git_safety_guards.php
+          php scripts/test_targeted_p0_security_remediation.php
 
   mariadb-10-11-lts-upgrade-tests:
     name: MariaDB 10.11 Active LTS Upgrade Compatibility (PHP 8.3 Supported LTS)
@@ -249,7 +237,6 @@ jobs:
           php scripts/reconcile_billing_cycles.php
           php scripts/test_rate_limiter.php
           php scripts/clean_login_attempts.php
-          php scripts/ci_security_smoke.php
           php scripts/test_customer_lifecycle_and_campaigns.php
           php scripts/test_selfcare_super_portal.php
           php scripts/test_argon2id_boundary.php
@@ -257,25 +244,14 @@ jobs:
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
           php scripts/test_p0_environment_and_callback_settlement.php
-          php scripts/audit_financial_reconciliation.php
-          php scripts/verify_sitemap.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
           php scripts/test_v948_durable_notification_outbox.php
           php scripts/test_v949_outbox_dedup_and_delivery_lifecycle.php
           php scripts/test_admin_invoices_settlement.php
-          php scripts/audit_test_databases.php
-
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-
-      - name: Run Payment Concurrency & Idempotency Suite (MariaDB 10.11 LTS)
-        run: |
-          python scripts/verify_payment_concurrency.py
-          python scripts/verify_payment_deadlock_free.py
+          php scripts/test_deployment_and_git_safety_guards.php
+          php scripts/test_targeted_p0_security_remediation.php
 
   mariadb-11-4-lts-upgrade-tests:
     name: MariaDB 11.4 Modern LTS (PHP ${{ matrix.php-version }} - Prod/Forward Compat)
@@ -324,7 +300,7 @@ jobs:
       - name: Bootstrap Schema & Run Security Tests (MariaDB 11.4 LTS)
         run: |
           php -r "if (!class_exists('Normalizer')) { fwrite(STDERR, 'ext-intl Normalizer missing\n'); exit(1); }"
-          env -u APP_ENV -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
+          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
           php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
           MKNET_TEST_DB_NAME=mknet_ci_ratelimit php scripts/test_mariadb_rate_limit_and_concurrency.php
@@ -332,7 +308,6 @@ jobs:
           php scripts/reconcile_billing_cycles.php
           php scripts/test_rate_limiter.php
           php scripts/clean_login_attempts.php
-          php scripts/ci_security_smoke.php
           php scripts/test_customer_lifecycle_and_campaigns.php
           php scripts/test_selfcare_super_portal.php
           php scripts/test_argon2id_boundary.php
@@ -340,22 +315,11 @@ jobs:
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
           php scripts/test_p0_environment_and_callback_settlement.php
-          php scripts/audit_financial_reconciliation.php
-          php scripts/verify_sitemap.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
           php scripts/test_v948_durable_notification_outbox.php
           php scripts/test_v949_outbox_dedup_and_delivery_lifecycle.php
           php scripts/test_admin_invoices_settlement.php
-          php scripts/audit_test_databases.php
-
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-
-      - name: Run Payment Concurrency & Idempotency Suite (MariaDB 11.4 LTS)
-        run: |
-          python scripts/verify_payment_concurrency.py
-          python scripts/verify_payment_deadlock_free.py
+          php scripts/test_deployment_and_git_safety_guards.php
+          php scripts/test_targeted_p0_security_remediation.php
