@@ -166,6 +166,7 @@ jobs:
 
       - name: Bootstrap Schema & Run Security Tests (MariaDB 10.4)
         run: |
+          php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
           php scripts/test_tax_engine_and_sd_breakdown.php
           php scripts/reconcile_billing_cycles.php
@@ -240,6 +241,7 @@ jobs:
 
       - name: Bootstrap Schema & Run Security Tests (MariaDB 10.11 LTS)
         run: |
+          php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
           php scripts/test_tax_engine_and_sd_breakdown.php
           php scripts/reconcile_billing_cycles.php
@@ -288,7 +290,7 @@ jobs:
           MYSQL_DATABASE: mknet_ci_test
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=10
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
     env:
       APP_ENV: testing
       DB_HOST: 127.0.0.1
@@ -321,6 +323,7 @@ jobs:
           php -r "if (!class_exists('Normalizer')) { fwrite(STDERR, 'ext-intl Normalizer missing\n'); exit(1); }"
           env -u APP_ENV -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
           php scripts/test_mariadb_rate_limit_and_concurrency.php
+          php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
           php scripts/test_tax_engine_and_sd_breakdown.php
           php scripts/reconcile_billing_cycles.php
