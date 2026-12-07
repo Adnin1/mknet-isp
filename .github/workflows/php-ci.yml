@@ -1,4 +1,5 @@
 name: MK Net PHP Application CI
+# Target matrix: PHP 8.2-8.6 GA & MariaDB 10.4 (legacy) / 10.11 LTS / 11.4 LTS
 
 permissions:
   contents: read
