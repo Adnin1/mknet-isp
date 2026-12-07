@@ -279,6 +279,9 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
 }
 
 if (php_sapi_name() === 'cli' && basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
+    if (!defined('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP')) {
+        define('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);
+    }
     require_once __DIR__ . '/../config.php';
     echo "Executing developer CLI schema bootstrap...\n";
     _execute_mknet_dev_schema_bootstrap($pdo);

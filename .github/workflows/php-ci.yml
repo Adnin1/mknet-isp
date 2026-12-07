@@ -140,6 +140,7 @@ jobs:
         options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=10
     env:
       APP_ENV: testing
+      APP_DEBUG: "true"
       DB_HOST: 127.0.0.1
       DB_NAME: mknet_ci_test
       DB_USER: root
@@ -215,6 +216,7 @@ jobs:
         options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=10
     env:
       APP_ENV: testing
+      APP_DEBUG: "true"
       DB_HOST: 127.0.0.1
       DB_NAME: mknet_ci_test
       DB_USER: root
@@ -293,6 +295,7 @@ jobs:
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
     env:
       APP_ENV: testing
+      APP_DEBUG: "true"
       DB_HOST: 127.0.0.1
       DB_NAME: mknet_ci_test
       DB_USER: root
@@ -322,9 +325,9 @@ jobs:
         run: |
           php -r "if (!class_exists('Normalizer')) { fwrite(STDERR, 'ext-intl Normalizer missing\n'); exit(1); }"
           env -u APP_ENV -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
-          php scripts/test_mariadb_rate_limit_and_concurrency.php
           php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
+          MKNET_TEST_DB_NAME=mknet_ci_ratelimit php scripts/test_mariadb_rate_limit_and_concurrency.php
           php scripts/test_tax_engine_and_sd_breakdown.php
           php scripts/reconcile_billing_cycles.php
           php scripts/test_rate_limiter.php
