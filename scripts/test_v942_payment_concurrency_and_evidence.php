@@ -237,7 +237,7 @@ $sensitiveContext = [
     'auth_token' => 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
     'card_pin' => '1234',
     'nested' => [
-        'api_key' => 'sk_live_abcdef1234567890',
+        'api_key' => 'sk_test_dummy_fixture_0001',
         'safe_field' => 'invoice_payment'
     ]
 ];
