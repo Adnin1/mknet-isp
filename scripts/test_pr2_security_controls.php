@@ -523,8 +523,11 @@ $nameDdl = stream_socket_get_name($sockDdl, false);
 fclose($sockDdl);
 $portDdl = (int)substr($nameDdl, strrpos($nameDdl, ':') + 1);
 $nullSinkDdl = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
-$procDdl = proc_open(escapeshellarg($php) . " -S 127.0.0.1:{$portDdl} -t " . escapeshellarg($ddlDir), [0 => ['pipe', 'r'], 1 => ['file', $nullSinkDdl, 'w'], 2 => ['file', $nullSinkDdl, 'w']], $pipesDdl);
-for ($wDdl = 0; $wDdl < 25; $wDdl++) {
+$procDdl = proc_open(escapeshellarg($php) . " -S 127.0.0.1:{$portDdl} -t " . escapeshellarg($ddlDir), [0 => ['pipe', 'r'], 1 => ['file', $nullSinkDdl, 'w'], 2 => ['file', $nullSinkDdl, 'w']], $pipesDdl, null, null, ['bypass_shell' => true]);
+if (is_array($pipesDdl) && isset($pipesDdl[0]) && is_resource($pipesDdl[0])) {
+    fclose($pipesDdl[0]);
+}
+for ($wDdl = 0; $wDdl < 30; $wDdl++) {
     $fpDdl = @fsockopen('127.0.0.1', $portDdl, $eDdl1, $eDdl2, 0.2);
     if ($fpDdl) {
         fclose($fpDdl);
