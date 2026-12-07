@@ -44,10 +44,15 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
         try {
             $hostQuery = (string)$pdo->query("SELECT SUBSTRING_INDEX(USER(), '@', -1)")->fetchColumn();
             $allowedHosts = ['localhost', '127.0.0.1', '::1'];
-            $isDockerCiBridge = ($env === 'testing' && (bool)preg_match('/^172\.(1[6-9]|2\d|3[01])\./', $hostQuery));
-            if (!in_array($hostQuery, $allowedHosts, true) && !str_starts_with($hostQuery, '127.') && !$isDockerCiBridge) {
+            $isPrivateCiIp = ($env === 'testing' && filter_var($hostQuery, FILTER_VALIDATE_IP) !== false && filter_var($hostQuery, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false);
+            if (!in_array($hostQuery, $allowedHosts, true) && !str_starts_with($hostQuery, '127.') && !$isPrivateCiIp) {
+                $msg = "Blocked _execute_mknet_dev_schema_bootstrap on non-local database host user: {$hostQuery}";
                 if (function_exists('app_log')) {
-                    app_log('security', "Blocked _execute_mknet_dev_schema_bootstrap on non-local database host user: {$hostQuery}");
+                    app_log('security', $msg);
+                }
+                if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
+                    fwrite(STDERR, $msg . "\n");
+                    exit(1);
                 }
                 return;
             }
@@ -57,8 +62,13 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
                 || str_starts_with(strtolower($dbName), 'mknet_test_')
                 || str_starts_with(strtolower($dbName), 'mknet_ci_');
             if (!$isAllowedDb) {
+                $msg = "Blocked _execute_mknet_dev_schema_bootstrap on unapproved database name: {$dbName}";
                 if (function_exists('app_log')) {
-                    app_log('security', "Blocked _execute_mknet_dev_schema_bootstrap on unapproved database name: {$dbName}");
+                    app_log('security', $msg);
+                }
+                if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
+                    fwrite(STDERR, $msg . "\n");
+                    exit(1);
                 }
                 return;
             }
@@ -275,6 +285,10 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
     } catch (Throwable $t) {
         if (function_exists('app_log')) {
             app_log('db_schema', 'Auto schema bootstrap error: ' . $t->getMessage());
+        }
+        if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
+            fwrite(STDERR, 'Bootstrap SQL error: ' . $t->getMessage() . "\n");
+            exit(1);
         }
     }
 }
