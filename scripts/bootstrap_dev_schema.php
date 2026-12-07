@@ -44,7 +44,8 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
         try {
             $hostQuery = (string)$pdo->query("SELECT SUBSTRING_INDEX(USER(), '@', -1)")->fetchColumn();
             $allowedHosts = ['localhost', '127.0.0.1', '::1'];
-            if (!in_array($hostQuery, $allowedHosts, true) && !str_starts_with($hostQuery, '127.')) {
+            $isDockerCiBridge = ($env === 'testing' && (bool)preg_match('/^172\.(1[6-9]|2\d|3[01])\./', $hostQuery));
+            if (!in_array($hostQuery, $allowedHosts, true) && !str_starts_with($hostQuery, '127.') && !$isDockerCiBridge) {
                 if (function_exists('app_log')) {
                     app_log('security', "Blocked _execute_mknet_dev_schema_bootstrap on non-local database host user: {$hostQuery}");
                 }
