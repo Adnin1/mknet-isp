@@ -174,6 +174,10 @@ SetEnv MKNET_CONFIG_PATH "C:/Users/mahin khan/.gemini/antigravity/scratch/test_d
             status = "PASS" if rc == 0 else "FAIL"
             results.append({"test": tf.name, "category": cat, "exit_code": rc, "status": status, "duration_s": dt})
             print(f"[{idx}/{len(test_files)} {cat}] {tf.name}: exit={rc} ({dt}s)", flush=True)
+            if rc != 0:
+                for fl in lf_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "FAIL" in fl or "Fatal" in fl or "Summary:" in fl:
+                        print("   ->", fl.strip(), flush=True)
     finally:
         aproc.terminate()
         try:

@@ -517,7 +517,7 @@ mkdir($ddlDir, 0777, true);
 $ddlSqlite = $ddlDir . DIRECTORY_SEPARATOR . 'ddl_probe.sqlite';
 touch($ddlSqlite);
 $ddlProbe = $ddlDir . DIRECTORY_SEPARATOR . 'probe.php';
-file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
+file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DB_HOST=127.0.0.1');\nputenv('MKNET_DB_NAME=nonexistent_ddl_probe_db');\nputenv('MKNET_DB_USER=invalid_probe');\nputenv('MKNET_DB_PASSWORD=invalid');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
 $sockDdl = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 $nameDdl = stream_socket_get_name($sockDdl, false);
 fclose($sockDdl);
