@@ -516,8 +516,11 @@ $ddlDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mknet_web_ddl_' . bin2hex(
 mkdir($ddlDir, 0777, true);
 $ddlSqlite = $ddlDir . DIRECTORY_SEPARATOR . 'ddl_probe.sqlite';
 touch($ddlSqlite);
+$beforeDdlPdo = new PDO('sqlite:' . $ddlSqlite);
+$beforeDdlCnt = (int)$beforeDdlPdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")->fetchColumn();
+$beforeDdlPdo = null;
 $ddlProbe = $ddlDir . DIRECTORY_SEPARATOR . 'probe.php';
-file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('APP_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DB_HOST=127.0.0.1');\nputenv('MKNET_DB_NAME=nonexistent_ddl_probe_db');\nputenv('MKNET_DB_USER=invalid_probe');\nputenv('MKNET_DB_PASSWORD=invalid');\nputenv('DB_HOST=127.0.0.1');\nputenv('DB_NAME=nonexistent_ddl_probe_db');\nputenv('DB_USER=invalid_probe');\nputenv('DB_PASS=invalid');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
+file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('APP_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_CONFIG_PATH=" . addslashes($ddlDir . DIRECTORY_SEPARATOR . 'nonexistent_cfg.php') . "');\nputenv('DB_CONFIG_PATH=" . addslashes($ddlDir . DIRECTORY_SEPARATOR . 'nonexistent_db_cfg.php') . "');\nputenv('MKNET_DB_HOST=127.0.0.1');\nputenv('MKNET_DB_NAME=nonexistent_ddl_probe_db');\nputenv('MKNET_DB_USER=invalid_probe');\nputenv('MKNET_DB_PASSWORD=invalid');\nputenv('DB_HOST=127.0.0.1');\nputenv('DB_NAME=nonexistent_ddl_probe_db');\nputenv('DB_USER=invalid_probe');\nputenv('DB_PASS=invalid');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
 $sockDdl = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 $nameDdl = stream_socket_get_name($sockDdl, false);
 fclose($sockDdl);
@@ -527,21 +530,35 @@ $procDdl = proc_open(escapeshellarg($php) . " -S 127.0.0.1:{$portDdl} -t " . esc
 if (is_array($pipesDdl) && isset($pipesDdl[0]) && is_resource($pipesDdl[0])) {
     fclose($pipesDdl[0]);
 }
-for ($wDdl = 0; $wDdl < 30; $wDdl++) {
-    $fpDdl = @fsockopen('127.0.0.1', $portDdl, $eDdl1, $eDdl2, 0.2);
-    if ($fpDdl) {
-        fclose($fpDdl);
-        break;
+$ddlReady = false;
+$ddlOut = '';
+try {
+    for ($wDdl = 0; $wDdl < 30; $wDdl++) {
+        $fpDdl = @fsockopen('127.0.0.1', $portDdl, $eDdl1, $eDdl2, 0.2);
+        if ($fpDdl) {
+            fclose($fpDdl);
+            $ddlReady = true;
+            break;
+        }
+        usleep(100000);
     }
-    usleep(100000);
+    if ($ddlReady) {
+        $ddlCtx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
+        $ddlOut = (string)@file_get_contents("http://127.0.0.1:{$portDdl}/probe.php", false, $ddlCtx);
+    }
+} finally {
+    if (is_resource($procDdl)) {
+        proc_terminate($procDdl);
+        proc_close($procDdl);
+    }
 }
-$ddlCtx = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
-$ddlOut = (string)@file_get_contents("http://127.0.0.1:{$portDdl}/probe.php", false, $ddlCtx);
-if (is_resource($procDdl)) { proc_terminate($procDdl); proc_close($procDdl); }
+$afterDdlPdo = new PDO('sqlite:' . $ddlSqlite);
+$afterDdlCnt = (int)$afterDdlPdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")->fetchColumn();
+$afterDdlPdo = null;
 @unlink($ddlProbe);
 @unlink($ddlSqlite);
 @rmdir($ddlDir);
-check("Web SAPI blocks ensure_mknet_db_schema() even with dev opt-in (0 tables created, got '" . trim($ddlOut) . "')", trim($ddlOut) === 'TABLES=0');
+check("Web SAPI DDL probe server started deterministically and returned TABLES=0 (before={$beforeDdlCnt}, after={$afterDdlCnt}, got '" . trim($ddlOut) . "')", $ddlReady === true && $beforeDdlCnt === 0 && $afterDdlCnt === 0 && trim($ddlOut) === 'TABLES=0');
 
 $pdoCheck = null;
 if (is_resource($proc)) {
