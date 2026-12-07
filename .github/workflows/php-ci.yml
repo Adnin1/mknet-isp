@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php-version: ['8.2', '8.3', '8.4', '8.5']
+        php-version: ['8.2', '8.3', '8.4', '8.5', '8.6']
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24 native)
@@ -119,30 +119,6 @@ jobs:
             }
             echo "PWA manifest and Service Worker v4 contracts verified.\n";
           '
-
-  php-8-6-experimental-lint:
-    name: PHP 8.6 Experimental Nightly Check (setup-php preview)
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24 native)
-        with:
-          fetch-depth: 0
-
-      - name: Setup PHP 8.6 (Experimental Nightly)
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
-        with:
-          php-version: '8.6'
-          extensions: pdo, pdo_sqlite, pdo_mysql, curl, json, mbstring, openssl, fileinfo, gd
-          coverage: none
-
-      - name: Print Installed PHP Runtime Version
-        run: php -v
-
-      - name: Recursive PHP Syntax Lint
-        run: |
-          php scripts/lint_all.php
 
   mariadb-10-4-legacy-tests:
     name: MariaDB 10.4 Legacy Lane (EOL June 2024) - PHP 8.2 Legacy (EOL Dec 2026)
@@ -290,7 +266,7 @@ jobs:
     needs: php-lint-and-secret-scan
     strategy:
       matrix:
-        php-version: ['8.4', '8.5']
+        php-version: ['8.4', '8.5', '8.6']
     services:
       mariadb:
         image: mariadb:11.4

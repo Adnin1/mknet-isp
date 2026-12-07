@@ -511,6 +511,27 @@ check("Additive migration migrations/2026_11_26_auth_rate_limits.sql exists", is
 $missingTblPdo = new PDO('sqlite::memory:');
 check("Rate limiter fails closed (returns false) when auth_rate_limits table is missing", AdminPasswordPolicy::checkPersistentRateLimit($missingTblPdo, 'admin_forgot_password', '127.0.0.1|x') === false);
 
+// Web SAPI DDL Block Proof: ensure_mknet_db_schema() MUST NOT execute DDL under HTTP/Web SAPI
+$ddlDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'mknet_web_ddl_' . bin2hex(random_bytes(4));
+mkdir($ddlDir, 0777, true);
+$ddlSqlite = $ddlDir . DIRECTORY_SEPARATOR . 'ddl_probe.sqlite';
+touch($ddlSqlite);
+$ddlProbe = $ddlDir . DIRECTORY_SEPARATOR . 'probe.php';
+file_put_contents($ddlProbe, "<?php\nputenv('MKNET_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($ddlSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '{$cfgFile}';\nensure_mknet_db_schema(\$pdo);\n\$cnt = (int)\$pdo->query(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table'\")->fetchColumn();\necho 'TABLES=' . \$cnt;\n");
+$sockDdl = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+$nameDdl = stream_socket_get_name($sockDdl, false);
+fclose($sockDdl);
+$portDdl = (int)substr($nameDdl, strrpos($nameDdl, ':') + 1);
+$nullSinkDdl = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+$procDdl = proc_open(escapeshellarg($php) . " -S 127.0.0.1:{$portDdl} -t " . escapeshellarg($ddlDir), [0 => ['pipe', 'r'], 1 => ['file', $nullSinkDdl, 'w'], 2 => ['file', $nullSinkDdl, 'w']], $pipesDdl);
+usleep(350000);
+$ddlOut = (string)@file_get_contents("http://127.0.0.1:{$portDdl}/probe.php");
+if (is_resource($procDdl)) { proc_terminate($procDdl); proc_close($procDdl); }
+@unlink($ddlProbe);
+@unlink($ddlSqlite);
+@rmdir($ddlDir);
+check("Web SAPI blocks ensure_mknet_db_schema() even with dev opt-in (0 tables created)", trim($ddlOut) === 'TABLES=0');
+
 $pdoCheck = null;
 if (is_resource($proc)) {
     proc_terminate($proc);
