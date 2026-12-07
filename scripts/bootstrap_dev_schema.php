@@ -142,6 +142,179 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
           `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
           `failed_login_attempts` int(11) DEFAULT 0,
           `locked_until` datetime DEFAULT NULL,
+          PRIMARY KEY (`id`),
+          UNIQUE KEY `email` (`email`),
+          UNIQUE KEY `email_2` (`email`),
+          UNIQUE KEY `email_3` (`email`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `bundles` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `name` varchar(255) NOT NULL,
+          `description` text DEFAULT NULL,
+          `items` longtext NOT NULL,
+          `price` decimal(10,2) DEFAULT NULL,
+          `discount_percent` int(11) DEFAULT NULL,
+          `visible` tinyint(1) NOT NULL DEFAULT 1,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `site_menu` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `title` varchar(100) DEFAULT NULL,
+          `link` varchar(200) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `admins` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `username` varchar(50) NOT NULL,
+          `password` varchar(255) DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          `role` varchar(50) DEFAULT 'admin',
+          `email` varchar(120) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `employees` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `name` varchar(100) DEFAULT NULL,
+          `role` varchar(100) DEFAULT NULL,
+          `email` varchar(120) DEFAULT NULL,
+          `photo` varchar(200) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `about` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `title` varchar(255) DEFAULT NULL,
+          `content` text DEFAULT NULL,
+          `image` varchar(255) DEFAULT NULL,
+          `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `ads` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `title` varchar(255) DEFAULT NULL,
+          `image` varchar(255) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `coverage` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `area` varchar(100) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `coverage_areas` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `district` varchar(100) DEFAULT NULL,
+          `upazila` varchar(100) DEFAULT NULL,
+          `status` varchar(50) NOT NULL DEFAULT 'active',
+          `latitude` decimal(9,6) DEFAULT NULL,
+          `longitude` decimal(9,6) DEFAULT NULL,
+          `customers` int(11) DEFAULT 0,
+          `upcoming_targets` text DEFAULT NULL,
+          `sectors` int(11) DEFAULT 0,
+          `homes` int(11) DEFAULT 0,
+          `offices` int(11) DEFAULT 0,
+          `present_status` text DEFAULT NULL,
+          `updates` text DEFAULT NULL,
+          `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `events` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `event_name` varchar(100) DEFAULT NULL,
+          `payload` longtext DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `network_status` (
+          `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+          `area` varchar(100) NOT NULL,
+          `uptime_percent` decimal(5,2) NOT NULL DEFAULT 99.90,
+          `bandwidth_usage` int(10) UNSIGNED NOT NULL DEFAULT 0,
+          `last_update` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `news` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `title` varchar(255) NOT NULL,
+          `content` text NOT NULL,
+          `image` varchar(255) DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `news_events` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `title` varchar(200) DEFAULT NULL,
+          `content` text DEFAULT NULL,
+          `event_date` date DEFAULT NULL,
+          `image` varchar(255) DEFAULT NULL,
+          `category` varchar(100) DEFAULT 'General',
+          `location` varchar(255) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `reviews` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `user_name` varchar(100) DEFAULT NULL,
+          `rating` int(11) DEFAULT NULL,
+          `comment` text DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          `package_id` int(11) DEFAULT NULL,
+          `status` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `settings` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `sitename` varchar(255) DEFAULT NULL,
+          `footer` varchar(255) DEFAULT NULL,
+          `contact` varchar(255) DEFAULT NULL,
+          `logo` varchar(255) DEFAULT NULL,
+          `theme` varchar(50) DEFAULT NULL,
+          `support_phone` varchar(20) DEFAULT NULL,
+          `hotline` varchar(50) DEFAULT '16335 / 09678-123123',
+          `bkash_number` varchar(30) DEFAULT '01700000000',
+          `nagad_number` varchar(30) DEFAULT '01700000000',
+          `active_theme` varchar(50) DEFAULT 'cyber_dark',
+          `custom_css` text DEFAULT NULL,
+          `logo_path` varchar(255) DEFAULT NULL,
+          `favicon_path` varchar(255) DEFAULT NULL,
+          `address` varchar(255) DEFAULT 'Police Plaza Concord, Gulshan 1, Dhaka',
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `team` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `name` varchar(100) DEFAULT NULL,
+          `role` varchar(100) DEFAULT NULL,
+          `photo` varchar(255) DEFAULT NULL,
+          `bio` text DEFAULT NULL,
+          `designation` varchar(100) DEFAULT NULL,
+          `linkedin` varchar(255) DEFAULT NULL,
+          `facebook` varchar(255) DEFAULT NULL,
+          `email` varchar(255) DEFAULT NULL,
+          `phone` varchar(50) DEFAULT NULL,
+          `join_date` timestamp NOT NULL DEFAULT current_timestamp(),
+          `trainer` varchar(100) DEFAULT NULL,
+          `twitter` varchar(255) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `chatbot_rules` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `keyword` varchar(100) DEFAULT NULL,
+          `reply` text DEFAULT NULL,
+          `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
           PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
