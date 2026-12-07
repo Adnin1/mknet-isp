@@ -120,43 +120,83 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
           `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-        // 3b. Base users, packages, and invoices tables for clean CI/dev databases
+        // 3b. Base users, packages, invoices, and schema_migrations tables for clean CI/dev databases
         $pdo->exec("CREATE TABLE IF NOT EXISTS `users` (
           `id` int(11) NOT NULL AUTO_INCREMENT,
-          `name` varchar(100) NOT NULL DEFAULT 'Subscriber',
-          `email` varchar(100) NOT NULL DEFAULT 'user@test.com',
-          `phone` varchar(20) NOT NULL DEFAULT '01700000000',
-          `username` varchar(50) NOT NULL DEFAULT 'sub1',
-          `password` varchar(255) NOT NULL DEFAULT '',
-          `account_status` enum('active','inactive','suspended','pending') NOT NULL DEFAULT 'pending',
-          `service_status` enum('active','inactive','suspended','pending') NOT NULL DEFAULT 'pending',
+          `full_name` varchar(100) DEFAULT NULL,
+          `phone` varchar(20) DEFAULT NULL,
+          `email` varchar(100) DEFAULT NULL,
+          `username` varchar(50) DEFAULT NULL,
+          `password` varchar(255) DEFAULT NULL,
           `package_id` int(11) DEFAULT NULL,
           `package_expires_at` datetime DEFAULT NULL,
-          `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+          `package_speed_mbps` int(11) DEFAULT NULL,
+          `ftp_link` varchar(255) DEFAULT NULL,
           `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          `theme_preference` varchar(10) NOT NULL DEFAULT 'light',
+          `loyalty_points` int(11) DEFAULT 0,
+          `is_regular` tinyint(1) NOT NULL DEFAULT 0,
+          `name` varchar(100) DEFAULT NULL,
+          `account_status` varchar(20) NOT NULL DEFAULT 'active',
+          `service_status` varchar(20) NOT NULL DEFAULT 'active',
+          `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+          `failed_login_attempts` int(11) DEFAULT 0,
+          `locked_until` datetime DEFAULT NULL,
           PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS `packages` (
           `id` int(11) NOT NULL AUTO_INCREMENT,
           `name` varchar(100) NOT NULL DEFAULT 'Standard',
-          `price` decimal(12,2) NOT NULL DEFAULT 500.00,
+          `speed_mbps` int(11) NOT NULL DEFAULT 20,
+          `price` decimal(10,2) DEFAULT NULL,
+          `price_bdt` int(11) NOT NULL DEFAULT 500,
           `duration_days` int(11) NOT NULL DEFAULT 30,
           `speed` varchar(50) NOT NULL DEFAULT '20Mbps',
+          `description` text DEFAULT NULL,
+          `data_cap` int(11) DEFAULT 0,
+          `best_value` tinyint(1) DEFAULT 0,
+          `slug` varchar(150) DEFAULT NULL,
+          `image` varchar(255) DEFAULT NULL,
+          `features` longtext DEFAULT NULL,
+          `visible` tinyint(1) NOT NULL DEFAULT 1,
+          `featured` tinyint(1) DEFAULT 0,
+          `promo_price` decimal(10,2) DEFAULT NULL,
+          `promo_start` datetime DEFAULT NULL,
+          `promo_end` datetime DEFAULT NULL,
+          `region` varchar(100) DEFAULT NULL,
+          `billing_cycle` varchar(50) DEFAULT NULL,
+          `trial_days` int(11) DEFAULT NULL,
+          `order_index` int(11) NOT NULL DEFAULT 0,
+          `category` enum('residential','business','enterprise') NOT NULL DEFAULT 'residential',
+          `badge` varchar(30) NOT NULL DEFAULT 'none',
           PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS `invoices` (
           `id` int(11) NOT NULL AUTO_INCREMENT,
-          `user_id` int(11) NOT NULL,
-          `amount` decimal(12,2) NOT NULL DEFAULT 500.00,
-          `status` enum('pending','paid','cancelled','refunded') NOT NULL DEFAULT 'pending',
-          `payment_method` varchar(50) DEFAULT 'manual_admin',
+          `user_id` int(11) DEFAULT NULL,
+          `bundle_id` int(11) DEFAULT NULL,
           `package_id` int(11) DEFAULT NULL,
-          `duration_days` int(11) DEFAULT 30,
-          `meta` text DEFAULT NULL,
+          `addons` longtext DEFAULT NULL,
+          `amount` decimal(10,2) NOT NULL DEFAULT 500.00,
+          `currency` varchar(10) DEFAULT 'BDT',
+          `status` varchar(50) DEFAULT 'pending',
+          `payment_method` varchar(50) DEFAULT 'manual_admin',
           `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          `meta` longtext DEFAULT NULL,
+          `duration_days` int(11) NOT NULL DEFAULT 30,
           PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `schema_migrations` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `filename` varchar(255) NOT NULL,
+          `version` varchar(100) DEFAULT NULL,
+          `description` varchar(255) DEFAULT NULL,
+          `applied_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`id`),
+          UNIQUE KEY `uniq_sm_filename` (`filename`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         // 4. Ensure `packages` columns exist
