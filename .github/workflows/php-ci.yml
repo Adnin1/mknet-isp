@@ -180,7 +180,8 @@ jobs:
           php scripts/test_mikrotik_provisioning.php
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
-          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_p0_environment_and_callback_settlement.php
+          touch /tmp/mknet_p0_ci.sqlite
+          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV MKNET_DEV_SQLITE_PATH=/tmp/mknet_p0_ci.sqlite php scripts/test_p0_environment_and_callback_settlement.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
@@ -244,7 +245,8 @@ jobs:
           php scripts/test_mikrotik_provisioning.php
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
-          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_p0_environment_and_callback_settlement.php
+          touch /tmp/mknet_p0_ci.sqlite
+          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV MKNET_DEV_SQLITE_PATH=/tmp/mknet_p0_ci.sqlite php scripts/test_p0_environment_and_callback_settlement.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
@@ -315,7 +317,8 @@ jobs:
           php scripts/test_mikrotik_provisioning.php
           php scripts/test_whatsapp_webhook.php
           php scripts/test_recurring_payments.php
-          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_p0_environment_and_callback_settlement.php
+          touch /tmp/mknet_p0_ci.sqlite
+          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV MKNET_DEV_SQLITE_PATH=/tmp/mknet_p0_ci.sqlite php scripts/test_p0_environment_and_callback_settlement.php
           php scripts/test_v945_payment_atomicity.php
           php scripts/test_v946_payment_atomicity_and_concurrency.php
           php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
