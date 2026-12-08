@@ -1,0 +1,79 @@
+name: MK Net Main Security CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ "main", "security/**" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  patch-hygiene:
+    name: Patch Hygiene & Whitespace Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check Patch Whitespace
+        run: |
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            git diff --check HEAD~1 HEAD --
+          fi
+
+  php-lint-and-secret-scan:
+    name: PHP Syntax Lint & Secret Scan (PHP 8.4)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_mysql, mbstring, openssl, json
+          coverage: none
+      - name: Recursive PHP Syntax Lint
+        run: |
+          find . -type f -name "*.php" -not -path "./.git/*" -print0 | xargs -0 -n1 -P4 php -l
+      - name: Static Secret Guard
+        run: |
+          if grep -rnE "sql[0-9]+\.infinityfree\.com|if0_[0-9]+|\\\$defaultAdminHash" --include="*.php" .; then
+            echo "ERROR: Prohibited provider credential or legacy hash pattern found!"
+            exit 1
+          fi
+
+  mariadb-11-4-lts-upgrade-tests:
+    name: MariaDB 11.4 Modern LTS (PHP 8.4 - Prod/Forward Compat)
+    runs-on: ubuntu-latest
+    needs: php-lint-and-secret-scan
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: mknet_ci_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
+    env:
+      APP_ENV: testing
+      MKNET_ENV: testing
+      DB_HOST: 127.0.0.1
+      DB_NAME: mknet_ci_test
+      DB_USER: root
+      DB_PASS: ""
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo, pdo_mysql, mbstring, openssl, json
+          coverage: none
+      - name: Run Main Branch Containment Regression Suite
+        run: php scripts/test_main_security_containment.php
