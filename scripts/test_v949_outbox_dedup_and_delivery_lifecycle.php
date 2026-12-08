@@ -26,10 +26,10 @@ if (!file_exists($configPath)) {
     exit(1);
 }
 
-// Connect to MariaDB using default local credentials without modifying ordinary mknet
-$dbHost = 'localhost';
-$dbUser = 'root';
-$dbPass = '';
+// Connect to MariaDB using env/default local credentials without modifying ordinary mknet
+$dbHost = (string)(getenv('DB_HOST') ?: '127.0.0.1');
+$dbUser = (string)(getenv('DB_USER') ?: 'root');
+$dbPass = getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : '';
 
 try {
     $adminPdo = new PDO("mysql:host=$dbHost", $dbUser, $dbPass, [

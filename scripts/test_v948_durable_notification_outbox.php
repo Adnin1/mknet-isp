@@ -29,25 +29,31 @@ if (!file_exists($configPath)) {
 // Extract DSN components from config.php without executing it against ordinary mknet
 $configContent = file_get_contents($configPath);
 
-// Parse host, user, password from config.php
-$dbHost = 'localhost';
-$dbUser = 'root';
-$dbPass = '';
+// Parse host, user, password from env or config.php
+$dbHost = (string)(getenv('DB_HOST') ?: '127.0.0.1');
+$dbUser = (string)(getenv('DB_USER') ?: 'root');
+$dbPass = getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : '';
 
-if (preg_match("/define\s*\(\s*'DB_HOST'\s*,\s*'([^']+)'\s*\)/", $configContent, $m)) {
-    $dbHost = $m[1];
-} elseif (preg_match("/\\\$db_host\s*=\s*'([^']+)'/", $configContent, $m)) {
-    $dbHost = $m[1];
+if (getenv('DB_HOST') === false) {
+    if (preg_match("/define\s*\(\s*'DB_HOST'\s*,\s*'([^']+)'\s*\)/", $configContent, $m)) {
+        $dbHost = $m[1];
+    } elseif (preg_match("/\\\$db_host\s*=\s*'([^']+)'/", $configContent, $m)) {
+        $dbHost = $m[1];
+    }
 }
-if (preg_match("/define\s*\(\s*'DB_USER'\s*,\s*'([^']+)'\s*\)/", $configContent, $m)) {
-    $dbUser = $m[1];
-} elseif (preg_match("/\\\$db_user\s*=\s*'([^']+)'/", $configContent, $m)) {
-    $dbUser = $m[1];
+if (getenv('DB_USER') === false) {
+    if (preg_match("/define\s*\(\s*'DB_USER'\s*,\s*'([^']+)'\s*\)/", $configContent, $m)) {
+        $dbUser = $m[1];
+    } elseif (preg_match("/\\\$db_user\s*=\s*'([^']+)'/", $configContent, $m)) {
+        $dbUser = $m[1];
+    }
 }
-if (preg_match("/define\s*\(\s*'DB_PASS'\s*,\s*'([^']*)'\s*\)/", $configContent, $m)) {
-    $dbPass = $m[1];
-} elseif (preg_match("/\\\$db_pass\s*=\s*'([^']*)'/", $configContent, $m)) {
-    $dbPass = $m[1];
+if (getenv('DB_PASS') === false) {
+    if (preg_match("/define\s*\(\s*'DB_PASS'\s*,\s*'([^']*)'\s*\)/", $configContent, $m)) {
+        $dbPass = $m[1];
+    } elseif (preg_match("/\\\$db_pass\s*=\s*'([^']*)'/", $configContent, $m)) {
+        $dbPass = $m[1];
+    }
 }
 
 // Collision check: refuse to run if disposable name collides with known databases
