@@ -318,6 +318,19 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
           PRIMARY KEY (`id`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `usage_history` (
+          `id` int(11) NOT NULL AUTO_INCREMENT,
+          `user_id` int(11) DEFAULT NULL,
+          `date` date DEFAULT NULL,
+          `download_gb` float DEFAULT NULL,
+          `upload_gb` float DEFAULT NULL,
+          `min_speed_mbps` float DEFAULT NULL,
+          `max_speed_mbps` float DEFAULT NULL,
+          `downtime_seconds` int(11) DEFAULT NULL,
+          `problems_count` int(11) DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
         $pdo->exec("CREATE TABLE IF NOT EXISTS `packages` (
           `id` int(11) NOT NULL AUTO_INCREMENT,
           `name` varchar(100) NOT NULL DEFAULT 'Standard',
