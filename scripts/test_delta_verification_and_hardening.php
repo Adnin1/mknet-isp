@@ -147,35 +147,81 @@ echo PHP_EOL . "--- 6. Health Endpoint Privacy & Diagnostics ---" . PHP_EOL;
 $healthPath = $rootDir . '/health.php';
 assert_test("health.php exists", file_exists($healthPath));
 
-// Test 1: Public minimal liveness (zero disclosure of database/storage/outbox)
-$cmdHealthPub = "$phpBinary -r \"require '$healthPath';\" 2>&1";
+// Test 1: Public minimal liveness (zero disclosure of database/storage/outbox, explicit +06:00 even if INI tz differs)
+$outHealthPub = [];
+$cmdHealthPub = "$phpBinary -r " . escapeshellarg("date_default_timezone_set('America/New_York'); putenv('DB_HOST=127.0.0.1'); putenv('DB_NAME=nonexistent_db_should_not_be_touched'); require '$healthPath';") . " 2>&1";
 exec($cmdHealthPub, $outHealthPub, $codeHealthPub);
-$pubJson = json_decode(implode('', $outHealthPub), true);
-assert_test("Public health probe responds with HTTP 200 UP", $codeHealthPub === 0 && ($pubJson['status'] ?? '') === 'UP');
-assert_test("Public health probe does NOT disclose database component status", !isset($pubJson['database']));
-assert_test("Public health probe does NOT disclose storage component status", !isset($pubJson['storage']));
-assert_test("Public health probe does NOT disclose outbox_backlog queue depth", !isset($pubJson['outbox_backlog']));
+$pubRaw = implode("\n", $outHealthPub);
+$pubJson = json_decode($pubRaw, true);
+assert_test("Public health probe responds with HTTP 200 UP independently of DB", $codeHealthPub === 0 && ($pubJson['status'] ?? '') === 'UP');
+assert_test("Public health probe contains only minimal public fields (status, app, timestamp)", is_array($pubJson) && count($pubJson) === 3 && isset($pubJson['status'], $pubJson['app'], $pubJson['timestamp']));
+assert_test("Public health probe does NOT disclose database, storage, outbox, env, or secrets", !isset($pubJson['database']) && !isset($pubJson['storage']) && !isset($pubJson['outbox_backlog']) && !isset($pubJson['outbox']) && strpos($pubRaw, 'DB_PASS') === false);
+assert_test("Public health probe timestamp uses Asia/Dhaka +06:00 and valid RFC 3339", isset($pubJson['timestamp']) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00$/', (string)$pubJson['timestamp']) === 1 && DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, (string)$pubJson['timestamp']) !== false);
 
 // Test 2: Unauthorized diagnostic request returns HTTP 403 Forbidden
-$cmdHealthDiagUnauth = "$phpBinary -r \"\$_GET['diagnostic'] = '1'; require '$healthPath';\" 2>&1";
+$outHealthDiagUnauth = [];
+$cmdHealthDiagUnauth = "$phpBinary -r " . escapeshellarg("\$_GET['diagnostic'] = '1'; require '$healthPath';") . " 2>&1";
 exec($cmdHealthDiagUnauth, $outHealthDiagUnauth, $codeHealthDiagUnauth);
 $diagUnauthJson = json_decode(implode('', $outHealthDiagUnauth), true);
 assert_test("Unauthorized diagnostic probe returns FORBIDDEN status", ($diagUnauthJson['status'] ?? '') === 'FORBIDDEN');
 
 // Test 3: Authorized diagnostic request with X-Health-Key returns operational metrics
-$cmdHealthDiagAuth = "$phpBinary -r \"putenv('MKNET_HEALTH_KEY=test-token-777'); \$_SERVER['HTTP_X_HEALTH_KEY'] = 'test-token-777'; require '$healthPath';\" 2>&1";
+$outHealthDiagAuth = [];
+$cmdHealthDiagAuth = "$phpBinary -r " . escapeshellarg("putenv('MKNET_HEALTH_KEY=test-token-777'); \$_SERVER['HTTP_X_HEALTH_KEY'] = 'test-token-777'; require '$healthPath';") . " 2>&1";
 exec($cmdHealthDiagAuth, $outHealthDiagAuth, $codeHealthDiagAuth);
-$diagAuthJson = json_decode(implode('', $outHealthDiagAuth), true);
-assert_test("Authorized diagnostic probe returns UP status", ($diagAuthJson['status'] ?? '') === 'UP');
-assert_test("Authorized diagnostic probe returns database component status", isset($diagAuthJson['database']));
-assert_test("Authorized diagnostic probe returns storage component status", isset($diagAuthJson['storage']));
-assert_test("Authorized diagnostic probe returns outbox_backlog count", isset($diagAuthJson['outbox_backlog']));
+$diagAuthRaw = implode("\n", $outHealthDiagAuth);
+$diagAuthJson = json_decode($diagAuthRaw, true);
+assert_test("Authorized diagnostic probe returns UP status on healthy schema", ($diagAuthJson['status'] ?? '') === 'UP');
+assert_test("Authorized diagnostic probe returns database, storage, outbox_status, and outbox_backlog", isset($diagAuthJson['database'], $diagAuthJson['storage'], $diagAuthJson['outbox_status'], $diagAuthJson['outbox_backlog']));
+assert_test("Authorized diagnostic probe uses +06:00 timestamp", isset($diagAuthJson['timestamp']) && preg_match('/\+06:00$/', (string)$diagAuthJson['timestamp']) === 1);
 
 // Test 4: Passing secret via query string (?diagnostic=1&key=...) is strictly rejected
-$cmdHealthQueryKey = "$phpBinary -r \"putenv('MKNET_HEALTH_KEY=test-token-777'); \$_GET['diagnostic'] = '1'; \$_GET['key'] = 'test-token-777'; require '$healthPath';\" 2>&1";
+$outHealthQueryKey = [];
+$cmdHealthQueryKey = "$phpBinary -r " . escapeshellarg("putenv('MKNET_HEALTH_KEY=test-token-777'); \$_GET['diagnostic'] = '1'; \$_GET['key'] = 'test-token-777'; require '$healthPath';") . " 2>&1";
 exec($cmdHealthQueryKey, $outHealthQueryKey, $codeHealthQueryKey);
 $queryKeyJson = json_decode(implode('', $outHealthQueryKey), true);
 assert_test("Passing secret via query string (?key=...) is rejected with FORBIDDEN", ($queryKeyJson['status'] ?? '') === 'FORBIDDEN');
+
+// Test 5: Disposable DB outbox readiness breakdown + fail-closed missing-table test
+$dispHealthDb = 'mknet_health_test_' . bin2hex(random_bytes(4));
+$hDbHost = (string)(getenv('DB_HOST') ?: '127.0.0.1');
+$hDbUser = (string)(getenv('DB_USER') ?: 'root');
+$hDbPass = getenv('DB_PASS') !== false ? (string)getenv('DB_PASS') : '';
+try {
+    $hAdminPdo = new PDO("mysql:host={$hDbHost}", $hDbUser, $hDbPass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $hAdminPdo->exec("CREATE DATABASE `{$dispHealthDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
+    $hPdo = new PDO("mysql:host={$hDbHost};dbname={$dispHealthDb}", $hDbUser, $hDbPass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+    // 5a: Missing payment_notification_outbox table must fail closed (status=DOWN, outbox_status=error, outbox_backlog=null)
+    $outMissingOutbox = [];
+    $cmdMissingOutbox = "$phpBinary -r " . escapeshellarg("putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); putenv('MKNET_HEALTH_KEY=test-token-777'); \$_SERVER['HTTP_X_HEALTH_KEY'] = 'test-token-777'; require '$healthPath';") . " 2>&1";
+    exec($cmdMissingOutbox, $outMissingOutbox, $rcMissing);
+    $missingJson = json_decode(implode("\n", $outMissingOutbox), true);
+    assert_test("Missing payment_notification_outbox fails closed (DOWN / outbox_status=error / backlog=null)", ($missingJson['status'] ?? '') === 'DOWN' && ($missingJson['outbox_status'] ?? '') === 'error' && array_key_exists('outbox_backlog', $missingJson) && $missingJson['outbox_backlog'] === null);
+
+    // 5b: Create actual payment_notification_outbox schema and seed synthetic non-PII statuses
+    $outboxSqlFile = $rootDir . '/migrations/2026_11_20_payment_notification_outbox.sql';
+    $hPdo->exec("CREATE TABLE IF NOT EXISTS `notifications` (`id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
+    $hPdo->exec(file_get_contents($outboxSqlFile));
+    $hPdo->exec("INSERT INTO `payment_notification_outbox` (`idempotency_key`,`invoice_id`,`user_id`,`event_type`,`payload`,`delivery_status`,`lease_expires_at`) VALUES
+        ('h_pend_1', 1, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'pending', NULL),
+        ('h_fail_1', 2, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'failed', NULL),
+        ('h_unk_1',  3, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'delivery_unknown', NULL),
+        ('h_exp_1',  4, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'processing', DATE_SUB(NOW(), INTERVAL 5 MINUTE)),
+        ('h_act_1',  5, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'processing', DATE_ADD(NOW(), INTERVAL 5 MINUTE)),
+        ('h_del_1',  6, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'delivered', NULL)");
+
+    $outSeeded = [];
+    exec($cmdMissingOutbox, $outSeeded, $rcSeeded);
+    $seededRaw = implode("\n", $outSeeded);
+    $seededJson = json_decode($seededRaw, true);
+    assert_test("Authorized readiness counts pending=1, failed=1, delivery_unknown=1, expired_lease=1, active=1", ($seededJson['status'] ?? '') === 'DOWN' && ($seededJson['outbox_status'] ?? '') === 'degraded' && ($seededJson['outbox']['pending'] ?? -1) === 1 && ($seededJson['outbox']['failed'] ?? -1) === 1 && ($seededJson['outbox']['delivery_unknown'] ?? -1) === 1 && ($seededJson['outbox']['processing_expired_lease'] ?? -1) === 1 && ($seededJson['outbox']['processing_active'] ?? -1) === 1 && ($seededJson['outbox_backlog'] ?? -1) === 4);
+    assert_test("Authorized readiness never exposes event payloads or credentials", strpos($seededRaw, 'DO_NOT_LEAK_PAYLOAD') === false && strpos($seededRaw, 'test-token-777') === false);
+} finally {
+    if (isset($hAdminPdo)) {
+        $hAdminPdo->exec("DROP DATABASE IF EXISTS `{$dispHealthDb}`");
+    }
+}
 
 // -------------------------------------------------------------------------
 // Section 7: CLI Operational Scripts Rejection of HTTP Requests

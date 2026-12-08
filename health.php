@@ -39,6 +39,10 @@ $isDiagnosticAuthorized = ($configuredSecret !== '' && $providedHeaderKey !== ''
 // Determine Probe Type: Protected Diagnostics vs Public Liveness
 $isDiagnosticRequested = isset($_SERVER['HTTP_X_HEALTH_KEY']) || isset($_GET['diagnostic']) || isset($_GET['readiness']);
 
+$dhakaNowIso = static function (): string {
+    return (new DateTimeImmutable('now', new DateTimeZone('Asia/Dhaka')))->format(DateTimeInterface::ATOM);
+};
+
 if ($isDiagnosticRequested) {
     if (!$isDiagnosticAuthorized) {
         http_response_code(403);
@@ -50,12 +54,18 @@ if ($isDiagnosticRequested) {
     }
 
     // --- Subsystem Readiness & Diagnostic Evaluation ---
+    // Readiness policy:
+    //   - DB connectivity must succeed (SELECT 1 === 1).
+    //   - payment_notification_outbox must be queryable; missing table or SQL error fails closed (503).
+    //   - Non-zero failed, delivery_unknown, or expired processing leases mark outbox/readiness degraded (503).
     $isReady = true;
     $dbStatus = 'unknown';
     $storageStatus = 'unknown';
-    $outboxBacklog = 0;
+    $outboxStatus = 'unknown';
+    $outboxBacklog = null;
+    $outboxCounts = null;
 
-    // 1. Database Connectivity Probe
+    // 1. Database Connectivity & Outbox Probe
     try {
         require_once __DIR__ . '/config.php';
         if (isset($pdo) && $pdo instanceof PDO) {
@@ -67,21 +77,55 @@ if ($isDiagnosticRequested) {
                 $isReady = false;
             }
 
-            // Probe notification outbox backlog
             try {
-                $stOut = $pdo->query("SELECT count(*) FROM notification_outbox WHERE status = 'pending'");
-                if ($stOut) {
-                    $outboxBacklog = (int)$stOut->fetchColumn();
+                $outboxSql = "SELECT
+                    COALESCE(SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
+                    COALESCE(SUM(CASE WHEN delivery_status = 'processing' AND (lease_expires_at IS NULL OR lease_expires_at > NOW()) THEN 1 ELSE 0 END), 0) AS processing_active_count,
+                    COALESCE(SUM(CASE WHEN delivery_status = 'processing' AND lease_expires_at IS NOT NULL AND lease_expires_at <= NOW() THEN 1 ELSE 0 END), 0) AS processing_expired_lease_count,
+                    COALESCE(SUM(CASE WHEN delivery_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count,
+                    COALESCE(SUM(CASE WHEN delivery_status = 'delivery_unknown' THEN 1 ELSE 0 END), 0) AS delivery_unknown_count
+                FROM payment_notification_outbox";
+                $stOut = $pdo->query($outboxSql);
+                $row = $stOut ? $stOut->fetch(PDO::FETCH_ASSOC) : false;
+                if (!is_array($row)) {
+                    $outboxStatus = 'error';
+                    $isReady = false;
+                } else {
+                    $pending = (int)($row['pending_count'] ?? 0);
+                    $procActive = (int)($row['processing_active_count'] ?? 0);
+                    $procExpired = (int)($row['processing_expired_lease_count'] ?? 0);
+                    $failed = (int)($row['failed_count'] ?? 0);
+                    $unknown = (int)($row['delivery_unknown_count'] ?? 0);
+                    $outboxCounts = [
+                        'pending' => $pending,
+                        'processing_active' => $procActive,
+                        'processing_expired_lease' => $procExpired,
+                        'failed' => $failed,
+                        'delivery_unknown' => $unknown,
+                    ];
+                    $outboxBacklog = $pending + $procExpired + $failed + $unknown;
+                    if ($failed > 0 || $unknown > 0 || $procExpired > 0) {
+                        $outboxStatus = 'degraded';
+                        $isReady = false;
+                    } else {
+                        $outboxStatus = 'ok';
+                    }
                 }
             } catch (Throwable $eOut) {
-                // Table absent or not queried is non-fatal
+                // Fail closed: missing outbox table or query error must never masquerade as 0 healthy backlog
+                $outboxStatus = 'error';
+                $outboxBacklog = null;
+                $outboxCounts = null;
+                $isReady = false;
             }
         } else {
             $dbStatus = 'disconnected';
+            $outboxStatus = 'unavailable';
             $isReady = false;
         }
     } catch (Throwable $eDb) {
         $dbStatus = 'down';
+        $outboxStatus = 'unavailable';
         $isReady = false;
     }
 
@@ -103,10 +147,12 @@ if ($isDiagnosticRequested) {
         'status' => $isReady ? 'UP' : 'DOWN',
         'app' => 'MK Net ISP',
         'version' => '9.4.9-reconciled-v2',
-        'timestamp' => date('c'),
+        'timestamp' => $dhakaNowIso(),
         'database' => $dbStatus,
         'storage' => $storageStatus,
-        'outbox_backlog' => $outboxBacklog
+        'outbox_status' => $outboxStatus,
+        'outbox_backlog' => $outboxBacklog,
+        'outbox' => $outboxCounts,
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
     exit;
 }
@@ -117,5 +163,5 @@ http_response_code(200);
 echo json_encode([
     'status' => 'UP',
     'app' => 'MK Net ISP',
-    'timestamp' => date('c')
+    'timestamp' => $dhakaNowIso(),
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
