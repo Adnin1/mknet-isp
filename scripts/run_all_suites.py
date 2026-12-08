@@ -348,8 +348,14 @@ SetEnv MKNET_CONFIG_PATH "C:/Users/mahin khan/.gemini/antigravity/scratch/test_d
             pass
 
     clean_env = os.environ.copy()
-    for k in ["MKNET_ENV", "APP_ENV", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASS", "MKNET_CONFIG_PATH", "DB_CONFIG_PATH"]:
+    for k in [
+        "MKNET_ENV", "APP_ENV", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASS",
+        "MKNET_CONFIG_PATH", "DB_CONFIG_PATH",
+        "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
+    ]:
         clean_env.pop(k, None)
+    clean_env["NO_PROXY"] = "127.0.0.1,localhost"
+    clean_env["no_proxy"] = "127.0.0.1,localhost"
 
     local_env = clean_env.copy()
     local_env.update({

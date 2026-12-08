@@ -54,43 +54,82 @@ assert_check("Loopback 127.0.0.1 accepted for local simulation", in_array($_SERV
 // Test D: Missing or invalid environment fails closed in subprocess
 $configPath = str_replace('\\', '/', (string)realpath(__DIR__ . '/../config.php'));
 
-$cmdProduction = 'php -r "putenv(\'MKNET_ENV=production\'); putenv(\'APP_ENV=production\'); $_ENV[\'MKNET_ENV\']=\'production\'; $_SERVER[\'MKNET_ENV\']=\'production\'; require \'' . $configPath . '\'; echo mknet_is_local_simulation_allowed() ? \'ALLOWED\' : \'DENIED\';" 2>&1';
-$outProd = trim((string)shell_exec($cmdProduction));
+$runInline = static function (string $phpCode): string {
+    $encoded = base64_encode($phpCode);
+    $cmd = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg("eval(base64_decode('$encoded'));") . ' 2>&1';
+    return trim((string)shell_exec($cmd));
+};
+
+$cfgExport = var_export($configPath, true);
+$rootPath = str_replace('\\', '/', (string)realpath(__DIR__ . '/..'));
+$gtwIfExport = var_export($rootPath . '/includes/lib/PaymentGateways/GatewayInterface.php', true);
+$gtwBkExport = var_export($rootPath . '/includes/lib/PaymentGateways/BkashGateway.php', true);
+
+$outProd = $runInline(
+    'putenv("MKNET_ENV=production"); putenv("APP_ENV=production"); putenv("APP_DEBUG=false"); ' .
+    '$_ENV["MKNET_ENV"]="production"; $_ENV["APP_ENV"]="production"; $_ENV["APP_DEBUG"]="false"; ' .
+    '$_SERVER["MKNET_ENV"]="production"; $_SERVER["APP_ENV"]="production"; $_SERVER["APP_DEBUG"]="false"; ' .
+    'require ' . $cfgExport . '; echo mknet_is_local_simulation_allowed() ? "ALLOWED" : "DENIED";'
+);
 $prodDenied = (strpos($outProd, 'DENIED') !== false) || (strpos($outProd, 'unavailable') !== false);
 assert_check("Production environment strictly fails closed / denies simulation", $prodDenied);
 
-$cmdStaging = 'php -r "putenv(\'MKNET_ENV=staging\'); putenv(\'APP_ENV=staging\'); putenv(\'APP_DEBUG=true\'); $_ENV[\'MKNET_ENV\']=\'staging\'; $_SERVER[\'MKNET_ENV\']=\'staging\'; require \'' . $configPath . '\'; echo mknet_is_local_simulation_allowed() ? \'ALLOWED\' : \'DENIED\';" 2>&1';
-$outStaging = trim((string)shell_exec($cmdStaging));
+$outStaging = $runInline(
+    'putenv("MKNET_ENV=staging"); putenv("APP_ENV=staging"); putenv("APP_DEBUG=true"); ' .
+    '$_ENV["MKNET_ENV"]="staging"; $_ENV["APP_ENV"]="staging"; $_ENV["APP_DEBUG"]="true"; ' .
+    '$_SERVER["MKNET_ENV"]="staging"; $_SERVER["APP_ENV"]="staging"; $_SERVER["APP_DEBUG"]="true"; ' .
+    'require ' . $cfgExport . '; echo mknet_is_local_simulation_allowed() ? "ALLOWED" : "DENIED";'
+);
 $stagingDenied = (strpos($outStaging, 'DENIED') !== false) || (strpos($outStaging, 'unavailable') !== false);
 assert_check("Staging / unknown environment strictly fails closed / denies simulation", $stagingDenied);
 
-$cmdMissingEnv = 'php -r "putenv(\'MKNET_ENV=\'); putenv(\'APP_ENV=\'); putenv(\'APP_DEBUG=true\'); unset($_ENV[\'MKNET_ENV\'], $_SERVER[\'MKNET_ENV\']); require \'' . $configPath . '\'; echo mknet_is_local_simulation_allowed() ? \'ALLOWED\' : \'DENIED\';" 2>&1';
-$outMissing = trim((string)shell_exec($cmdMissingEnv));
+$outMissing = $runInline(
+    'putenv("MKNET_ENV="); putenv("APP_ENV="); putenv("APP_DEBUG=true"); ' .
+    'unset($_ENV["MKNET_ENV"], $_SERVER["MKNET_ENV"], $_ENV["APP_ENV"], $_SERVER["APP_ENV"]); ' .
+    'require ' . $cfgExport . '; echo mknet_is_local_simulation_allowed() ? "ALLOWED" : "DENIED";'
+);
 $missingDenied = (strpos($outMissing, 'DENIED') !== false) || (strpos($outMissing, 'unavailable') !== false);
 assert_check("Missing environment variable strictly fails closed / denies simulation", $missingDenied);
 
 // Test E: Local environment with debug disabled strictly fails closed
-$cmdLocalDebugFalse = 'php -r "putenv(\'MKNET_ENV=local\'); putenv(\'APP_ENV=local\'); putenv(\'APP_DEBUG=false\'); $_ENV[\'MKNET_ENV\']=\'local\'; $_ENV[\'APP_DEBUG\']=\'false\'; $_SERVER[\'MKNET_ENV\']=\'local\'; $_SERVER[\'APP_DEBUG\']=\'false\'; require \'' . $configPath . '\'; echo mknet_is_local_simulation_allowed() ? \'ALLOWED\' : \'DENIED\';" 2>&1';
-$outLocalNoDebug = trim((string)shell_exec($cmdLocalDebugFalse));
+$outLocalNoDebug = $runInline(
+    'putenv("MKNET_ENV=local"); putenv("APP_ENV=local"); putenv("APP_DEBUG=false"); ' .
+    '$_ENV["MKNET_ENV"]="local"; $_ENV["APP_ENV"]="local"; $_ENV["APP_DEBUG"]="false"; ' .
+    '$_SERVER["MKNET_ENV"]="local"; $_SERVER["APP_ENV"]="local"; $_SERVER["APP_DEBUG"]="false"; ' .
+    'require ' . $cfgExport . '; echo mknet_is_local_simulation_allowed() ? "ALLOWED" : "DENIED";'
+);
 $localNoDebugDenied = (strpos($outLocalNoDebug, 'DENIED') !== false) || (strpos($outLocalNoDebug, 'unavailable') !== false);
 assert_check("Local environment with debug disabled strictly denies simulation", $localNoDebugDenied);
 
 // Test F: Gateway initiate when simulation is disallowed throws RuntimeException
-$rootPath = str_replace('\\', '/', (string)realpath(__DIR__ . '/..'));
-$cmdGatewayInitiateDisallowed = 'php -r "putenv(\'MKNET_ENV=local\'); putenv(\'APP_ENV=local\'); putenv(\'APP_DEBUG=false\'); $_ENV[\'MKNET_ENV\']=\'local\'; $_ENV[\'APP_DEBUG\']=\'false\'; $_SERVER[\'MKNET_ENV\']=\'local\'; $_SERVER[\'APP_DEBUG\']=\'false\'; require \'' . $configPath . '\'; require_once \'' . $rootPath . '/includes/lib/PaymentGateways/GatewayInterface.php\'; require_once \'' . $rootPath . '/includes/lib/PaymentGateways/BkashGateway.php\'; try { $g = new BkashGateway(); $g->initiate([\'invoice_id\' => 999]); echo \'ALLOWED\'; } catch (Throwable $e) { echo \'DENIED_\' . get_class($e); }" 2>&1';
-$outGtwInit = trim((string)shell_exec($cmdGatewayInitiateDisallowed));
+$outGtwInit = $runInline(
+    'putenv("MKNET_ENV=local"); putenv("APP_ENV=local"); putenv("APP_DEBUG=false"); ' .
+    '$_ENV["MKNET_ENV"]="local"; $_ENV["APP_ENV"]="local"; $_ENV["APP_DEBUG"]="false"; ' .
+    '$_SERVER["MKNET_ENV"]="local"; $_SERVER["APP_ENV"]="local"; $_SERVER["APP_DEBUG"]="false"; ' .
+    'require ' . $cfgExport . '; require_once ' . $gtwIfExport . '; require_once ' . $gtwBkExport . '; ' .
+    'try { $g = new BkashGateway(); $g->initiate(["invoice_id" => 999]); echo "ALLOWED"; } catch (Throwable $e) { echo "DENIED_" . get_class($e); }'
+);
 $gtwInitBlocked = (strpos($outGtwInit, 'DENIED_RuntimeException') !== false) || (strpos($outGtwInit, 'unavailable') !== false);
 assert_check("Gateway initiate when simulation is disallowed throws RuntimeException without credentials", $gtwInitBlocked);
 
 // Test G: Gateway handleCallback with _sim when simulation is disallowed strictly returns success=false
-$cmdGatewayCallbackDisallowed = 'php -r "putenv(\'MKNET_ENV=local\'); putenv(\'APP_ENV=local\'); putenv(\'APP_DEBUG=false\'); $_ENV[\'MKNET_ENV\']=\'local\'; $_ENV[\'APP_DEBUG\']=\'false\'; $_SERVER[\'MKNET_ENV\']=\'local\'; $_SERVER[\'APP_DEBUG\']=\'false\'; require \'' . $configPath . '\'; require_once \'' . $rootPath . '/includes/lib/PaymentGateways/GatewayInterface.php\'; require_once \'' . $rootPath . '/includes/lib/PaymentGateways/BkashGateway.php\'; $g = new BkashGateway(); $res = $g->handleCallback([\'gateway\' => \'bkash_sim\', \'status\' => \'success\']); echo ($res[\'success\'] === false) ? \'DENIED\' : \'ALLOWED\';" 2>&1';
-$outGtwCb = trim((string)shell_exec($cmdGatewayCallbackDisallowed));
+$outGtwCb = $runInline(
+    'putenv("MKNET_ENV=local"); putenv("APP_ENV=local"); putenv("APP_DEBUG=false"); ' .
+    '$_ENV["MKNET_ENV"]="local"; $_ENV["APP_ENV"]="local"; $_ENV["APP_DEBUG"]="false"; ' .
+    '$_SERVER["MKNET_ENV"]="local"; $_SERVER["APP_ENV"]="local"; $_SERVER["APP_DEBUG"]="false"; ' .
+    'require ' . $cfgExport . '; require_once ' . $gtwIfExport . '; require_once ' . $gtwBkExport . '; ' .
+    '$g = new BkashGateway(); $res = $g->handleCallback(["gateway" => "bkash_sim", "status" => "success"]); echo ($res["success"] === false) ? "DENIED" : "ALLOWED";'
+);
 $gtwCbBlocked = (strpos($outGtwCb, 'DENIED') !== false) || (strpos($outGtwCb, 'unavailable') !== false);
 assert_check("Simulated callback when simulation is disallowed returns success=false and blocks simulation", $gtwCbBlocked);
 
 // Test H: MKNET_CLI_TEST_RUNNER flag in production environment strictly fails closed
-$cmdTestRunnerProd = 'php -r "putenv(\'MKNET_ENV=production\'); putenv(\'APP_ENV=production\'); define(\'MKNET_CLI_TEST_RUNNER\', true); require \'' . $configPath . '\'; echo mknet_is_local_simulation_allowed() ? \'ALLOWED\' : \'DENIED\';" 2>&1';
-$outRunnerProd = trim((string)shell_exec($cmdTestRunnerProd));
+$outRunnerProd = $runInline(
+    'putenv("MKNET_ENV=production"); putenv("APP_ENV=production"); putenv("APP_DEBUG=false"); ' .
+    '$_ENV["MKNET_ENV"]="production"; $_ENV["APP_ENV"]="production"; $_ENV["APP_DEBUG"]="false"; ' .
+    '$_SERVER["MKNET_ENV"]="production"; $_SERVER["APP_ENV"]="production"; $_SERVER["APP_DEBUG"]="false"; ' .
+    'define("MKNET_CLI_TEST_RUNNER", true); require ' . $cfgExport . '; echo mknet_is_local_simulation_allowed() ? "ALLOWED" : "DENIED";'
+);
 $runnerProdDenied = (strpos($outRunnerProd, 'DENIED') !== false) || (strpos($outRunnerProd, 'unavailable') !== false);
 assert_check("MKNET_CLI_TEST_RUNNER flag in production strictly fails closed", $runnerProdDenied);
 
@@ -191,21 +230,21 @@ try {
 
     // Test unauthenticated request to payment_callback.php for our paid fixture invoice $invId1
     $cbPath = __DIR__ . '/../pages/payment_callback.php';
-    $htmlAnon = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('$_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
+    $htmlAnon = $runInline('$_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();');
 
     assert_check("Unauthenticated callback response does NOT disclose direct invoice_view link", strpos($htmlAnon, 'invoice_view.php?id=' . $invId1) === false);
     assert_check("Unauthenticated callback response prompts for subscriber login", strpos($htmlAnon, 'selfcare_login.php') !== false);
 
     // Test authenticated invoice owner session
-    $htmlOwner = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('session_start(); $_SESSION["user_id"]=' . $testUserId . '; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
+    $htmlOwner = $runInline('session_start(); $_SESSION["user_id"]=' . $testUserId . '; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();');
     assert_check("Authenticated owner session receives direct View Invoice link", strpos($htmlOwner, 'invoice_view.php?id=' . $invId1) !== false);
 
     // Test forged / non-existent admin session (ID 999999) does NOT disclose invoice link
-    $htmlForgedAdmin = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('session_start(); $_SESSION["admin_id"]=999999; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
+    $htmlForgedAdmin = $runInline('session_start(); $_SESSION["admin_id"]=999999; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();');
     assert_check("Forged / deactivated admin session does NOT disclose invoice details", strpos($htmlForgedAdmin, 'invoice_view.php?id=' . $invId1) === false);
 
     // Test server-to-server IPN / webhook JSON request returns JSON response
-    $jsonOutput = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('$_SERVER["HTTP_ACCEPT"]="application/json"; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
+    $jsonOutput = $runInline('$_SERVER["HTTP_ACCEPT"]="application/json"; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();');
     $decodedJson = json_decode(trim($jsonOutput), true);
     assert_check("Server-to-server callback with Accept application/json returns valid JSON", is_array($decodedJson) && ($decodedJson['status'] ?? '') === 'already_settled');
 
