@@ -190,21 +190,22 @@ try {
     echo "\n--- 4. Testing Privacy & Authorization in payment_callback.php ---\n";
 
     // Test unauthenticated request to payment_callback.php for our paid fixture invoice $invId1
-    $htmlAnon = (string)shell_exec('php -r "$_SERVER[\"REMOTE_ADDR\"]=\"127.0.0.1\"; $_SERVER[\"REQUEST_METHOD\"]=\"GET\"; $_GET=[\"invoice_id\"=>' . $invId1 . ']; ob_start(); include \"' . addslashes(__DIR__ . '/../pages/payment_callback.php') . '\"; echo ob_get_clean();"');
+    $cbPath = __DIR__ . '/../pages/payment_callback.php';
+    $htmlAnon = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('$_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
 
     assert_check("Unauthenticated callback response does NOT disclose direct invoice_view link", strpos($htmlAnon, 'invoice_view.php?id=' . $invId1) === false);
     assert_check("Unauthenticated callback response prompts for subscriber login", strpos($htmlAnon, 'selfcare_login.php') !== false);
 
     // Test authenticated invoice owner session
-    $htmlOwner = (string)shell_exec('php -r "session_start(); $_SESSION[\"user_id\"]=' . $testUserId . '; $_SERVER[\"REMOTE_ADDR\"]=\"127.0.0.1\"; $_SERVER[\"REQUEST_METHOD\"]=\"GET\"; $_GET=[\"invoice_id\"=>' . $invId1 . ']; ob_start(); include \"' . addslashes(__DIR__ . '/../pages/payment_callback.php') . '\"; echo ob_get_clean();"');
+    $htmlOwner = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('session_start(); $_SESSION["user_id"]=' . $testUserId . '; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
     assert_check("Authenticated owner session receives direct View Invoice link", strpos($htmlOwner, 'invoice_view.php?id=' . $invId1) !== false);
 
     // Test forged / non-existent admin session (ID 999999) does NOT disclose invoice link
-    $htmlForgedAdmin = (string)shell_exec('php -r "session_start(); $_SESSION[\"admin_id\"]=999999; $_SERVER[\"REMOTE_ADDR\"]=\"127.0.0.1\"; $_SERVER[\"REQUEST_METHOD\"]=\"GET\"; $_GET=[\"invoice_id\"=>' . $invId1 . ']; ob_start(); include \"' . addslashes(__DIR__ . '/../pages/payment_callback.php') . '\"; echo ob_get_clean();"');
+    $htmlForgedAdmin = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('session_start(); $_SESSION["admin_id"]=999999; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
     assert_check("Forged / deactivated admin session does NOT disclose invoice details", strpos($htmlForgedAdmin, 'invoice_view.php?id=' . $invId1) === false);
 
     // Test server-to-server IPN / webhook JSON request returns JSON response
-    $jsonOutput = (string)shell_exec('php -r "$_SERVER[\"HTTP_ACCEPT\"]=\"application/json\"; $_SERVER[\"REMOTE_ADDR\"]=\"127.0.0.1\"; $_SERVER[\"REQUEST_METHOD\"]=\"GET\"; $_GET=[\"invoice_id\"=>' . $invId1 . ']; ob_start(); include \"' . addslashes(__DIR__ . '/../pages/payment_callback.php') . '\"; echo ob_get_clean();"');
+    $jsonOutput = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('$_SERVER["HTTP_ACCEPT"]="application/json"; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_SERVER["REQUEST_METHOD"]="GET"; $_GET=["invoice_id"=>' . $invId1 . ']; ob_start(); include ' . var_export($cbPath, true) . '; echo ob_get_clean();'));
     $decodedJson = json_decode(trim($jsonOutput), true);
     assert_check("Server-to-server callback with Accept application/json returns valid JSON", is_array($decodedJson) && ($decodedJson['status'] ?? '') === 'already_settled');
 
