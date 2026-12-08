@@ -23,10 +23,11 @@ SET `password` = '*LOCKED_LEGACY_PLACEHOLDER_ROTATION_REQUIRED*'
 WHERE `password` LIKE '$2y$10$XXXXXXX%';
 
 -- Step 3: Insert audit log entry recording the remediation
-INSERT INTO `admin_audit_logs` (`admin_id`, `action`, `details`, `ip_address`, `created_at`)
+INSERT INTO `admin_audit_logs` (`admin_id`, `action`, `target_type`, `details`, `ip_address`, `created_at`)
 SELECT
     COALESCE((SELECT MIN(id) FROM `admins`), 1),
     'SECURITY_QUARANTINE_DEFAULT_PASSWORDS',
+    'admin',
     'Forward-only migration executed: quarantined legacy compromised default admin passwords. Credential rotation required via scripts/create_initial_admin.php.',
     '127.0.0.1',
     NOW()

@@ -226,8 +226,8 @@ try {
         $newUserId = (int)$pdo->lastInsertId();
 
         // Create pending referral record
-        $pdo->prepare("INSERT INTO referrals (referrer_user_id, referred_user_id, code, referral_code, status, created_at) VALUES (?, ?, ?, ?, 'pending', NOW())")
-            ->execute([$referrerId, $newUserId, $refCode, $refCode]);
+        $pdo->prepare("INSERT INTO referrals (referrer_user_id, referred_user_id, referred_email, code, referral_code, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', NOW())")
+            ->execute([$referrerId, $newUserId, $refEmail, $refCode, $refCode]);
 
         // Create invoice and settle it
         $pdo->prepare("INSERT INTO invoices (user_id, package_id, amount, currency, status, meta, created_at) VALUES (?, ?, 1000.00, 'BDT', 'pending', '{\"deferred_activation\":true,\"package_id\":1}', NOW())")

@@ -129,7 +129,7 @@ function _execute_mknet_dev_schema_bootstrap(PDO $pdo): void {
           `username` varchar(50) DEFAULT NULL,
           `password` varchar(255) DEFAULT NULL,
           `package_id` int(11) DEFAULT NULL,
-          `package_expires_at` datetime DEFAULT NULL,
+          `package_expires_at` date DEFAULT NULL,
           `package_speed_mbps` int(11) DEFAULT NULL,
           `ftp_link` varchar(255) DEFAULT NULL,
           `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
