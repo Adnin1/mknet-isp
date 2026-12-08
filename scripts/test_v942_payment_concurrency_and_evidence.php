@@ -110,10 +110,10 @@ assert_check("Invoice #$invId2 settled successfully", $res2['status'] === 'settl
 $exp2 = $pdo->query("SELECT package_expires_at FROM users WHERE id = $userId")->fetchColumn();
 assert_check("User expiry after 2nd settlement correctly accumulated to {$exp2Expected} (+2 calendar months)", $exp2 === $exp2Expected, "Got $exp2");
 
-// Settle duplicate callback on Invoice 1 (Idempotency)
+// Settle duplicate callback on Invoice 1 (Idempotency: same gateway_txn_id)
 $resDup = PaymentSettlementService::settle($pdo, $invId1, [
     'success' => true,
-    'gateway_txn_id' => 'TXN-V942-A1-DUP',
+    'gateway_txn_id' => 'TXN-V942-A1',
     'validated_amount' => 1000.00,
     'raw' => []
 ], $attId1);
