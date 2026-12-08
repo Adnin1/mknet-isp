@@ -199,17 +199,25 @@ try {
     $missingJson = json_decode(implode("\n", $outMissingOutbox), true);
     assert_test("Missing payment_notification_outbox fails closed (DOWN / outbox_status=error / backlog=null)", ($missingJson['status'] ?? '') === 'DOWN' && ($missingJson['outbox_status'] ?? '') === 'error' && array_key_exists('outbox_backlog', $missingJson) && $missingJson['outbox_backlog'] === null);
 
-    // 5b: Create actual payment_notification_outbox schema and seed synthetic non-PII statuses
+    // 5b: Normal pending + active processing lease ONLY (zero failed/unknown/expired) must stay HTTP 200 UP / outbox_status='ok'
     $outboxSqlFile = $rootDir . '/migrations/2026_11_20_payment_notification_outbox.sql';
     $hPdo->exec("CREATE TABLE IF NOT EXISTS `notifications` (`id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
     $hPdo->exec(file_get_contents($outboxSqlFile));
     $hPdo->exec("INSERT INTO `payment_notification_outbox` (`idempotency_key`,`invoice_id`,`user_id`,`event_type`,`payload`,`delivery_status`,`lease_expires_at`) VALUES
         ('h_pend_1', 1, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'pending', NULL),
-        ('h_fail_1', 2, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'failed', NULL),
-        ('h_unk_1',  3, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'delivery_unknown', NULL),
-        ('h_exp_1',  4, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'processing', DATE_SUB(NOW(), INTERVAL 5 MINUTE)),
         ('h_act_1',  5, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'processing', DATE_ADD(NOW(), INTERVAL 5 MINUTE)),
         ('h_del_1',  6, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'delivered', NULL)");
+
+    $outPendingOnly = [];
+    exec($cmdMissingOutbox, $outPendingOnly, $rcPendingOnly);
+    $pendingOnlyJson = json_decode(implode("\n", $outPendingOnly), true);
+    assert_test("Normal pending + active lease remains UP (outbox_status=ok, outbox_backlog=1)", ($pendingOnlyJson['status'] ?? '') === 'UP' && ($pendingOnlyJson['outbox_status'] ?? '') === 'ok' && ($pendingOnlyJson['outbox']['pending'] ?? -1) === 1 && ($pendingOnlyJson['outbox']['processing_active'] ?? -1) === 1 && ($pendingOnlyJson['outbox_backlog'] ?? -1) === 1);
+
+    // 5c: Add failed, delivery_unknown, and expired processing lease -> must degrade to DOWN / outbox_status='degraded'
+    $hPdo->exec("INSERT INTO `payment_notification_outbox` (`idempotency_key`,`invoice_id`,`user_id`,`event_type`,`payload`,`delivery_status`,`lease_expires_at`) VALUES
+        ('h_fail_1', 2, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'failed', NULL),
+        ('h_unk_1',  3, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'delivery_unknown', NULL),
+        ('h_exp_1',  4, 1, 'payment_receipt', '{\"secret_marker\":\"DO_NOT_LEAK_PAYLOAD\"}', 'processing', DATE_SUB(NOW(), INTERVAL 5 MINUTE))");
 
     $outSeeded = [];
     exec($cmdMissingOutbox, $outSeeded, $rcSeeded);
