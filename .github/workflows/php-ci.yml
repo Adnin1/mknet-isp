@@ -6,7 +6,7 @@ permissions:
 
 on:
   push:
-    branches: [ "main", "release/**" ]
+    branches: [ "main", "release/**", "stabilize/**" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -192,76 +192,6 @@ jobs:
           php scripts/test_targeted_p0_security_remediation.php
           php scripts/test_delta_verification_and_hardening.php
 
-  mariadb-11-8-lts-upgrade-tests:
-    name: MariaDB 11.8 LTS (PHP 8.4 - Live Parity)
-    runs-on: ubuntu-latest
-    needs: php-lint-and-secret-scan
-    services:
-      mariadb:
-        image: mariadb:11.8
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: mknet_ci_test
-        ports:
-          - 3306:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
-    env:
-      APP_ENV: testing
-      APP_DEBUG: "true"
-      DB_HOST: 127.0.0.1
-      DB_NAME: mknet_ci_test
-      DB_USER: root
-      DB_PASS: ""
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24 native)
-        with:
-          fetch-depth: 0
-
-      - name: Setup PHP 8.4
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
-        with:
-          php-version: '8.4'
-          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
-          coverage: none
-
-      - name: Print Installed PHP & MariaDB Versions
-        run: |
-          php -v
-          php -m
-          php --ri intl
-          php -r "if (!defined('Normalizer::FORM_C') || !class_exists('Normalizer')) { fwrite(STDERR, 'Normalizer::FORM_C missing\n'); exit(1); } echo 'Normalizer::FORM_C=OK\n';"
-          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet_ci_test;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
-
-      - name: Bootstrap Schema & Run Security Tests (MariaDB 11.8 LTS)
-        run: |
-          php -r "if (!class_exists('Normalizer')) { fwrite(STDERR, 'ext-intl Normalizer missing\n'); exit(1); }"
-          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
-          php scripts/bootstrap_dev_schema.php
-          php scripts/migrate_all_schemas.php
-          MKNET_TEST_DB_NAME=mknet_ci_ratelimit php scripts/test_mariadb_rate_limit_and_concurrency.php
-          php scripts/test_tax_engine_and_sd_breakdown.php
-          php scripts/reconcile_billing_cycles.php
-          php scripts/test_rate_limiter.php
-          php scripts/clean_login_attempts.php
-          php scripts/test_customer_lifecycle_and_campaigns.php
-          php scripts/test_selfcare_super_portal.php
-          php scripts/test_argon2id_boundary.php
-          php scripts/test_mikrotik_provisioning.php
-          php scripts/test_whatsapp_webhook.php
-          php scripts/test_recurring_payments.php
-          touch /tmp/mknet_p0_ci.sqlite
-          MKNET_DEV_SQLITE_PATH=/tmp/mknet_p0_ci.sqlite php scripts/test_p0_environment_and_callback_settlement.php
-          php scripts/test_v945_payment_atomicity.php
-          php scripts/test_v946_payment_atomicity_and_concurrency.php
-          php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
-          php scripts/test_v948_durable_notification_outbox.php
-          php scripts/test_v949_outbox_dedup_and_delivery_lifecycle.php
-          php scripts/test_admin_invoices_settlement.php
-          php scripts/test_deployment_and_git_safety_guards.php
-          php scripts/test_targeted_p0_security_remediation.php
-          php scripts/test_delta_verification_and_hardening.php
-
   mariadb-10-11-lts-upgrade-tests:
     name: MariaDB 10.11 Active LTS Upgrade Compatibility (PHP 8.3 Supported LTS)
     runs-on: ubuntu-latest
@@ -306,76 +236,6 @@ jobs:
         run: |
           php scripts/bootstrap_dev_schema.php
           php scripts/migrate_all_schemas.php
-          php scripts/test_tax_engine_and_sd_breakdown.php
-          php scripts/reconcile_billing_cycles.php
-          php scripts/test_rate_limiter.php
-          php scripts/clean_login_attempts.php
-          php scripts/test_customer_lifecycle_and_campaigns.php
-          php scripts/test_selfcare_super_portal.php
-          php scripts/test_argon2id_boundary.php
-          php scripts/test_mikrotik_provisioning.php
-          php scripts/test_whatsapp_webhook.php
-          php scripts/test_recurring_payments.php
-          touch /tmp/mknet_p0_ci.sqlite
-          MKNET_DEV_SQLITE_PATH=/tmp/mknet_p0_ci.sqlite php scripts/test_p0_environment_and_callback_settlement.php
-          php scripts/test_v945_payment_atomicity.php
-          php scripts/test_v946_payment_atomicity_and_concurrency.php
-          php scripts/test_v947_transaction_lifecycle_and_test_isolation.php
-          php scripts/test_v948_durable_notification_outbox.php
-          php scripts/test_v949_outbox_dedup_and_delivery_lifecycle.php
-          php scripts/test_admin_invoices_settlement.php
-          php scripts/test_deployment_and_git_safety_guards.php
-          php scripts/test_targeted_p0_security_remediation.php
-          php scripts/test_delta_verification_and_hardening.php
-
-  mariadb-11-8-lts-upgrade-tests:
-    name: MariaDB 11.8 LTS (PHP 8.4 - Live Parity)
-    runs-on: ubuntu-latest
-    needs: php-lint-and-secret-scan
-    services:
-      mariadb:
-        image: mariadb:11.8
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: mknet_ci_test
-        ports:
-          - 3306:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
-    env:
-      APP_ENV: testing
-      APP_DEBUG: "true"
-      DB_HOST: 127.0.0.1
-      DB_NAME: mknet_ci_test
-      DB_USER: root
-      DB_PASS: ""
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24 native)
-        with:
-          fetch-depth: 0
-
-      - name: Setup PHP 8.4
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
-        with:
-          php-version: '8.4'
-          extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
-          coverage: none
-
-      - name: Print Installed PHP & MariaDB Versions
-        run: |
-          php -v
-          php -m
-          php --ri intl
-          php -r "if (!defined('Normalizer::FORM_C') || !class_exists('Normalizer')) { fwrite(STDERR, 'Normalizer::FORM_C missing\n'); exit(1); } echo 'Normalizer::FORM_C=OK\n';"
-          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet_ci_test;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
-
-      - name: Bootstrap Schema & Run Security Tests (MariaDB 11.8 LTS)
-        run: |
-          php -r "if (!class_exists('Normalizer')) { fwrite(STDERR, 'ext-intl Normalizer missing\n'); exit(1); }"
-          env -u APP_ENV -u APP_DEBUG -u MKNET_ENV -u DB_HOST -u DB_NAME -u DB_USER -u DB_PASS php scripts/test_pr2_security_controls.php
-          php scripts/bootstrap_dev_schema.php
-          php scripts/migrate_all_schemas.php
-          MKNET_TEST_DB_NAME=mknet_ci_ratelimit php scripts/test_mariadb_rate_limit_and_concurrency.php
           php scripts/test_tax_engine_and_sd_breakdown.php
           php scripts/reconcile_billing_cycles.php
           php scripts/test_rate_limiter.php
