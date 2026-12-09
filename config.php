@@ -211,80 +211,107 @@ $options = [
   PDO::ATTR_TIMEOUT => 2,
 ];
 
-// Smart Multi-Database Engine: Auto-detects Live InfinityFree vs Local Environment
-$isLiveHosting = isset($_SERVER['HTTP_HOST']) && (str_contains($_SERVER['HTTP_HOST'], 'lovestoblog.com') || str_contains($_SERVER['HTTP_HOST'], 'infinityfree'));
+// Environment normalization & fail-closed DB configuration loader (zero hardcoded credentials)
+$readEnv = static function (string $key): string {
+    $v = getenv($key);
+    if ($v !== false && $v !== '') return (string)$v;
+    if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') return (string)$_SERVER[$key];
+    $rk = 'REDIRECT_' . $key;
+    if (isset($_SERVER[$rk]) && $_SERVER[$rk] !== '') return (string)$_SERVER[$rk];
+    return '';
+};
+$rawMknetEnv = strtolower(trim($readEnv('MKNET_ENV')));
+$rawAppEnv = strtolower(trim($readEnv('APP_ENV')));
+if ($rawMknetEnv !== '' && $rawAppEnv !== '' && $rawMknetEnv !== $rawAppEnv) {
+    app_log('security', 'Conflicting MKNET_ENV and APP_ENV values detected');
+    http_response_code(503);
+    die("Sorry, the service is temporarily unavailable. Please try again shortly.");
+}
+$appEnv = $rawMknetEnv !== '' ? $rawMknetEnv : ($rawAppEnv !== '' ? $rawAppEnv : 'production');
+if (!defined('MKNET_ENV')) define('MKNET_ENV', $appEnv);
+if (!defined('APP_ENV')) define('APP_ENV', $appEnv);
+$isProdLike = in_array($appEnv, ['production', 'prod', 'staging', ''], true);
 
-if ($isLiveHosting) {
-    // 1. Live Hosting: Connect to InfinityFree MySQL primary first
-    $dbConfigs = [
-        ['host' => 'sql301.infinityfree.com', 'db' => 'if0_42585245_mknet', 'user' => 'if0_42585245', 'pass' => 'mknet123'],
-        ['host' => '127.0.0.1', 'db' => 'mknet', 'user' => 'root', 'pass' => ''],
-        ['host' => 'localhost', 'db' => 'mknet', 'user' => 'root', 'pass' => ''],
-    ];
-
-    foreach ($dbConfigs as $cfg) {
-        try {
-            $dsn = "mysql:host={$cfg['host']};dbname={$cfg['db']};charset=utf8mb4";
-            $pdo = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
-            break;
-        } catch (PDOException $ex) {
-            $lastError = $ex->getMessage();
+// Load optional .env into getenv() if not already populated (never overrides existing env)
+$envFile = __DIR__ . '/.env';
+if (is_file($envFile) && is_readable($envFile)) {
+    foreach (@file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $envLine) {
+        $envLine = trim($envLine);
+        if ($envLine === '' || str_starts_with($envLine, '#') || !str_contains($envLine, '=')) continue;
+        [$ek, $ev] = explode('=', $envLine, 2);
+        $ek = trim($ek);
+        $ev = trim(trim($ev), "\"'");
+        if ($ek !== '' && getenv($ek) === false) {
+            putenv("$ek=$ev");
+            $_ENV[$ek] = $ev;
         }
     }
 }
 
-// 2. Try standalone SQLite for instant local speed
-if (!$pdo) {
-    $sqlitePath = __DIR__ . '/storage/database/mknet.sqlite';
-    $sqliteDir = dirname($sqlitePath);
-    if (!is_dir($sqliteDir)) @mkdir($sqliteDir, 0777, true);
-    if (file_exists($sqlitePath) && extension_loaded('pdo_sqlite')) {
-        try {
-            $pdo = new PDO("sqlite:" . $sqlitePath, null, null, $options);
-            @$pdo->exec("PRAGMA journal_mode=WAL;");
-            @$pdo->exec("PRAGMA synchronous=NORMAL;");
-        } catch (PDOException $ex) {
-            $lastError = $ex->getMessage();
+$cfg = null;
+$extCfgPath = trim($readEnv('MKNET_CONFIG_PATH') ?: $readEnv('DB_CONFIG_PATH'));
+if ($extCfgPath !== '') {
+    $realCfg = realpath($extCfgPath);
+    $realDocRoot = realpath(__DIR__);
+    if ($isProdLike && $realCfg !== false && $realDocRoot !== false && str_starts_with(strtolower($realCfg), strtolower($realDocRoot))) {
+        app_log('security', 'Refused external DB config inside DocumentRoot in production');
+        http_response_code(503);
+        die("Sorry, the service is temporarily unavailable. Please try again shortly.");
+    }
+    if ($realCfg !== false && is_readable($realCfg)) {
+        $loaded = require $realCfg;
+        if (is_array($loaded)) {
+            $cfg = [
+                'host' => (string)($loaded['host'] ?? $loaded['DB_HOST'] ?? ''),
+                'db'   => (string)($loaded['db'] ?? $loaded['name'] ?? $loaded['DB_NAME'] ?? ''),
+                'user' => (string)($loaded['user'] ?? $loaded['DB_USER'] ?? ''),
+                'pass' => (string)($loaded['pass'] ?? $loaded['DB_PASS'] ?? ''),
+            ];
         }
     }
 }
 
-// 3. Fallback to Local MySQL if SQLite not active
-if (!$pdo) {
-    $dbConfigs = [
-      ['host' => '127.0.0.1', 'db' => 'mknet', 'user' => 'root', 'pass' => ''],
-      ['host' => 'localhost', 'db' => 'mknet', 'user' => 'root', 'pass' => ''],
-      ['host' => 'sql301.infinityfree.com', 'db' => 'if0_42585245_mknet', 'user' => 'if0_42585245', 'pass' => 'mknet123'],
-    ];
-
-    foreach ($dbConfigs as $cfg) {
-      try {
-        $dsn = "mysql:host={$cfg['host']};dbname={$cfg['db']};charset=utf8mb4";
-        $pdo = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
-        break;
-      } catch (PDOException $ex) {
-        $lastError = $ex->getMessage();
-      }
+if ($cfg === null) {
+    $envHost = $readEnv('DB_HOST');
+    $envDb   = $readEnv('DB_NAME');
+    $envUser = $readEnv('DB_USER');
+    $envPass = $readEnv('DB_PASS');
+    if ($envHost !== '' && $envDb !== '' && $envUser !== '') {
+        $cfg = ['host' => $envHost, 'db' => $envDb, 'user' => $envUser, 'pass' => $envPass];
+    } elseif (!$isProdLike && in_array($appEnv, ['local', 'dev', 'development', 'testing'], true)) {
+        $cfg = ['host' => '127.0.0.1', 'db' => 'mknet', 'user' => 'root', 'pass' => ''];
     }
 }
 
-if (!$pdo) {
-  app_log('db', 'Connection failed: ' . $lastError);
-  if (APP_DEBUG) {
-    die("DB connection failed: " . $lastError);
-  }
-  http_response_code(500);
-  die("Sorry, the site is temporarily unavailable. Please try again shortly.");
+if ($cfg === null || $cfg['host'] === '' || $cfg['db'] === '' || $cfg['user'] === '') {
+    app_log('db', 'Missing or invalid database configuration (fail-closed)');
+    http_response_code(503);
+    die("Sorry, the service is temporarily unavailable. Please try again shortly.");
 }
 
-// Auto-bootstrap DB schema if required tables are missing
-ensure_mknet_db_schema($pdo);
+$host = $cfg['host'];
+$db   = $cfg['db'];
+$pdo  = null;
+$lastError = '';
+try {
+    $dsn = "mysql:host={$host};dbname={$db};charset=utf8mb4";
+    $pdo = new PDO($dsn, $cfg['user'], $cfg['pass'], $options);
+} catch (PDOException $ex) {
+    $lastError = $ex->getMessage();
+}
 
-/**
- * Self-healing DB Schema Bootstrapper
- * Automatically creates any missing tables or columns required by MK Net.
- */
+if (!$pdo) {
+    app_log('db', 'Connection failed: ' . $lastError);
+    http_response_code(503);
+    die("Sorry, the site is temporarily unavailable. Please try again shortly.");
+}
+
+// Request-time schema DDL is strictly disabled. Run CLI migrations explicitly instead.
+
 function ensure_mknet_db_schema(PDO $pdo): void {
+  if (php_sapi_name() !== 'cli' || !defined('APP_ENV') || !in_array(APP_ENV, ['local', 'dev', 'development', 'testing'], true) || getenv('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP') !== '1') {
+    throw new \RuntimeException('Schema bootstrap is strictly CLI-only and disabled in production/web requests.');
+  }
   static $bootstrapped = false;
   if ($bootstrapped) return;
   $bootstrapped = true;
@@ -551,15 +578,7 @@ function ensure_mknet_db_schema(PDO $pdo): void {
     if (!in_array('role', $adminCols)) {
       $pdo->exec("ALTER TABLE `admins` ADD COLUMN `role` VARCHAR(30) NOT NULL DEFAULT 'admin'");
     }
-
-    // Ensure admin user exists with password admin123
-    $defaultAdminHash = '$2y$10$EZcXlK.hHYxcPVEQjyhgme48S5bj/WcuXiX.yuolpDaVZ8JHlNkji';
-    $admCheck = $pdo->query("SELECT id FROM admins WHERE username='admin' LIMIT 1")->fetch();
-    if (!$admCheck) {
-      $pdo->exec("INSERT INTO admins (username, password, role) VALUES ('admin', '$defaultAdminHash', 'admin')");
-    } else {
-      $pdo->exec("UPDATE admins SET password='$defaultAdminHash' WHERE username='admin'");
-    }
+    // Admin provisioning is strictly manual/CLI-only (zero hardcoded default hashes).
 
     // 12. Ensure `payment_transactions` table exists
     $pdo->exec("CREATE TABLE IF NOT EXISTS `payment_transactions` (
