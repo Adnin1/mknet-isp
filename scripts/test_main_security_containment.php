@@ -86,5 +86,55 @@ exec("$phpBin -r " . escapeshellarg("putenv('MKNET_ENV=production'); putenv('APP
 $txtExt = implode("\n", $outExt);
 $check('Production connects via external config outside DocumentRoot and denies ensure_mknet_db_schema()', strpos($txtExt, 'PDO_OK|DDL_DENIED') !== false, $txtExt);
 
+// Existing admin password hash is NOT overwritten when config.php loads
+$tmpAdmDb = 'mknet_adm_keep_' . bin2hex(random_bytes(3));
+$admHashKeep = password_hash('KeepExistingAdminPass!2026', PASSWORD_BCRYPT);
+$admPdo = new PDO("mysql:host={$dbHost};charset=utf8mb4", $dbUser, $dbPass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$admPdo->exec("CREATE DATABASE `{$tmpAdmDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
+try {
+    $admPdo->exec("USE `{$tmpAdmDb}`");
+    $admPdo->exec("CREATE TABLE admins (id INT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(64) NOT NULL, password VARCHAR(255) NOT NULL)");
+    $stIns = $admPdo->prepare("INSERT INTO admins (username, password) VALUES ('admin', ?)");
+    $stIns->execute([$admHashKeep]);
+    $extTmp2 = sys_get_temp_dir() . '/mknet_main_ext_cfg2_' . bin2hex(random_bytes(4)) . '.php';
+    file_put_contents($extTmp2, "<?php return " . var_export(['host' => $dbHost, 'db' => $tmpAdmDb, 'user' => $dbUser, 'pass' => $dbPass], true) . ";\n");
+    exec("$phpBin -r " . escapeshellarg("putenv('MKNET_ENV=production'); putenv('APP_ENV=production'); putenv('MKNET_CONFIG_PATH=$extTmp2'); require '$cfgPath';") . " 2>&1");
+    @unlink($extTmp2);
+    $actualHash = (string)$admPdo->query("SELECT password FROM admins WHERE username = 'admin'")->fetchColumn();
+    $check('Loading config.php never overwrites existing admin password hashes', hash_equals($admHashKeep, $actualHash));
+} finally {
+    $admPdo->exec("DROP DATABASE IF EXISTS `{$tmpAdmDb}`");
+}
+
+// Web-SAPI refuses ensure_mknet_db_schema() even when MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP is set
+$sock = @stream_socket_server("tcp://127.0.0.1:0", $errno, $errstr);
+$webPort = $sock ? (int)explode(':', stream_socket_get_name($sock, false))[1] : 0;
+if ($sock) {
+    fclose($sock);
+}
+$webProbeDir = sys_get_temp_dir() . '/mknet_web_ddl_' . bin2hex(random_bytes(4));
+@mkdir($webProbeDir, 0700, true);
+$webProbeFile = $webProbeDir . '/probe.php';
+$webSqlite = $webProbeDir . '/probe.sqlite';
+file_put_contents($webProbeFile, "<?php\nputenv('MKNET_ENV=development');\nputenv('APP_ENV=development');\nputenv('DB_ALLOW_SQLITE_FALLBACK=1');\nputenv('MKNET_DEV_SQLITE_PATH=" . addslashes($webSqlite) . "');\ndefine('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true);\nrequire '" . addslashes($cfgPath) . "';\ntry {\n    ensure_mknet_db_schema(\$pdo);\n    echo 'WEB_DDL_ALLOWED';\n} catch (Throwable \$e) {\n    echo 'WEB_DDL_DENIED';\n}\n");
+$webOut = '';
+if ($webPort > 0) {
+    $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = proc_open("$phpBin -S 127.0.0.1:$webPort -t " . escapeshellarg($webProbeDir), $desc, $pipes);
+    if (is_resource($proc)) {
+        usleep(350000);
+        $webOut = (string)@file_get_contents("http://127.0.0.1:$webPort/probe.php");
+        proc_terminate($proc);
+        foreach ($pipes as $p) {
+            if (is_resource($p)) @fclose($p);
+        }
+        proc_close($proc);
+    }
+}
+@unlink($webProbeFile);
+@unlink($webSqlite);
+@rmdir($webProbeDir);
+$check('Web-SAPI denies ensure_mknet_db_schema() even with dev opt-in', strpos($webOut, 'WEB_DDL_DENIED') !== false, $webOut);
+
 echo "RESULTS: $pass Passed, $fail Failed\n";
 exit($fail > 0 ? 1 : 0);
