@@ -58,7 +58,7 @@ $check('Static guard rejects synthetic legacy admin reset & request-time DDL', c
 $phpBin = escapeshellarg(PHP_BINARY);
 $outMissing = [];
 $rcMissing = 0;
-exec("$phpBin -r " . escapeshellarg("putenv('MKNET_ENV=production'); putenv('APP_ENV=production'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('MKNET_CONFIG_PATH='); require '$cfgPath';") . " 2>&1", $outMissing, $rcMissing);
+exec("$phpBin -r " . escapeshellarg("unset(\$_ENV['DB_HOST'], \$_ENV['DB_NAME'], \$_ENV['DB_USER'], \$_ENV['DB_PASS'], \$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['DB_HOST'], \$_SERVER['DB_NAME'], \$_SERVER['DB_USER'], \$_SERVER['DB_PASS'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=production'); putenv('APP_ENV=production'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); putenv('MKNET_CONFIG_PATH='); require '$cfgPath';") . " 2>&1", $outMissing, $rcMissing);
 $txtMissing = implode("\n", $outMissing);
 $check('Production fails closed when DB env/config missing', stripos($txtMissing, 'temporarily unavailable') !== false);
 
