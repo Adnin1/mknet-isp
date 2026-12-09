@@ -57,10 +57,11 @@ if ($isDiagnosticRequested && !$isHeaderAuthorized) {
                 require_once __DIR__ . '/config.php';
                 $preloadedConfig = true;
                 if (isset($pdo) && $pdo instanceof PDO) {
-                    $stAdm = $pdo->prepare('SELECT password FROM admins WHERE id = ? LIMIT 1');
+                    $stAdm = $pdo->prepare('SELECT password, role FROM admins WHERE id = ? LIMIT 1');
                     $stAdm->execute([$adminId]);
                     $admRow = $stAdm->fetch(PDO::FETCH_ASSOC);
-                    if ($admRow && isset($admRow['password']) && hash_equals(hash('sha256', (string)$admRow['password']), $sessionPwVer)) {
+                    $admRole = strtolower(trim((string)($admRow['role'] ?? '')));
+                    if ($admRow && $admRole === 'superadmin' && isset($admRow['password']) && hash_equals(hash('sha256', (string)$admRow['password']), $sessionPwVer)) {
                         $isAdminAuth = true;
                     }
                 }

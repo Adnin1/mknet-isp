@@ -573,6 +573,13 @@ jobs:
           extensions: pdo, pdo_mysql, pdo_sqlite, curl, json, mbstring, openssl, fileinfo, gd, intl, sodium
           coverage: none
 
+      - name: Print Installed PHP & MariaDB Versions
+        run: |
+          php -v
+          php -m
+          php --ri intl
+          php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
+
       - name: Run 12 Runner Self-Tests & Full 30-Suite Matrix
         run: |
           python3 scripts/run_all_suites.py --self-test

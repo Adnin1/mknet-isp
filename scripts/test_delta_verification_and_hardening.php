@@ -233,11 +233,11 @@ try {
     $badKeyJson = json_decode(implode("\n", $outBadKey), true);
     assert_test("Invalid X-Health-Key returns FORBIDDEN status", ($badKeyJson['status'] ?? '') === 'FORBIDDEN');
 
-    // 5e & 5f: Admin session cookie verification on ?readiness=1 (valid vs mismatched pw_ver / expired)
-    $hPdo->exec("CREATE TABLE IF NOT EXISTS `admins` (`id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, `username` varchar(64) NOT NULL, `password` varchar(255) NOT NULL) ENGINE=InnoDB");
+    // 5e & 5f: Admin session cookie verification on ?readiness=1 (superadmin vs non-superadmin, expired, mismatched pw_ver)
+    $hPdo->exec("CREATE TABLE IF NOT EXISTS `admins` (`id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, `username` varchar(64) NOT NULL, `password` varchar(255) NOT NULL, `role` varchar(50) DEFAULT 'admin') ENGINE=InnoDB");
     $admPwHash = password_hash('ValidAdminPass!99', PASSWORD_BCRYPT);
-    $stAdmIns = $hPdo->prepare("INSERT INTO `admins` (`id`, `username`, `password`) VALUES (1, 'diag_admin', ?)");
-    $stAdmIns->execute([$admPwHash]);
+    $stAdmIns = $hPdo->prepare("INSERT INTO `admins` (`id`, `username`, `password`, `role`) VALUES (1, 'diag_super', ?, 'superadmin'), (2, 'diag_noc', ?, 'noc')");
+    $stAdmIns->execute([$admPwHash, $admPwHash]);
     $admPwVer = hash('sha256', $admPwHash);
 
     $sessDir = sys_get_temp_dir() . '/mknet_health_sess_' . bin2hex(random_bytes(4));
@@ -249,7 +249,23 @@ try {
         $outSessAuth = [];
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdValid'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdValid'; require '$healthPath';") . " 2>&1", $outSessAuth, $rcSa1);
         $sessAuthJson = json_decode(implode("\n", $outSessAuth), true);
-        assert_test("Valid admin session cookie authorizes ?readiness=1 diagnostics", in_array(($sessAuthJson['status'] ?? ''), ['UP', 'DOWN'], true) && isset($sessAuthJson['outbox']));
+        assert_test("Valid superadmin session cookie authorizes ?readiness=1 diagnostics", in_array(($sessAuthJson['status'] ?? ''), ['UP', 'DOWN'], true) && isset($sessAuthJson['outbox']));
+
+        $sessIdNoc = 'mknetdiagnoc' . bin2hex(random_bytes(4));
+        $outNocWrite = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdNoc'); session_start(); \$_SESSION['admin_id'] = 2; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outNocWrite, $rcSwNoc);
+        $outSessNoc = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdNoc'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdNoc'; require '$healthPath';") . " 2>&1", $outSessNoc, $rcSbNoc);
+        $sessNocJson = json_decode(implode("\n", $outSessNoc), true);
+        assert_test("Non-superadmin (noc) session cookie is rejected with FORBIDDEN on ?readiness=1", ($sessNocJson['status'] ?? '') === 'FORBIDDEN');
+
+        $sessIdExp = 'mknetdiagexp' . bin2hex(random_bytes(4));
+        $outExpWrite = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdExp'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time() - 40000; \$_SESSION['admin_last_active'] = time() - 2000; \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outExpWrite, $rcSwExp);
+        $outSessExp = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdExp'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdExp'; require '$healthPath';") . " 2>&1", $outSessExp, $rcSbExp);
+        $sessExpJson = json_decode(implode("\n", $outSessExp), true);
+        assert_test("Expired superadmin session cookie is rejected with FORBIDDEN on ?readiness=1", ($sessExpJson['status'] ?? '') === 'FORBIDDEN');
 
         $sessIdBad = 'mknetdiagbad' . bin2hex(random_bytes(4));
         $outSessBadWrite = [];
@@ -258,6 +274,12 @@ try {
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdBad'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdBad'; require '$healthPath';") . " 2>&1", $outSessBad, $rcSb1);
         $sessBadJson = json_decode(implode("\n", $outSessBad), true);
         assert_test("Stale/mismatched admin session password version is rejected with FORBIDDEN", ($sessBadJson['status'] ?? '') === 'FORBIDDEN');
+
+        // 5g: Public liveness never loads config.php or DB even in production with missing config
+        $outPubNoDb = [];
+        exec("$phpBinary -r " . escapeshellarg("putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=/nonexistent/cfg.php'); require '$healthPath';") . " 2>&1", $outPubNoDb, $rcPubNoDb);
+        $pubNoDbJson = json_decode(implode("\n", $outPubNoDb), true);
+        assert_test("Public liveness returns UP (+06:00) without loading config.php or DB", ($pubNoDbJson['status'] ?? '') === 'UP' && count($pubNoDbJson ?? []) === 3 && preg_match('/\+06:00$/', (string)($pubNoDbJson['timestamp'] ?? '')) === 1);
     } finally {
         foreach (glob($sessDir . '/*') ?: [] as $sf) {
             @unlink($sf);
