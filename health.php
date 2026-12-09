@@ -31,13 +31,47 @@ $configuredSecret = (string)(
     ($_SERVER['REDIRECT_HEALTH_CHECK_SECRET'] ?? '')
 );
 $providedHeaderKey = (string)($_SERVER['HTTP_X_HEALTH_KEY'] ?? '');
-$isAdminAuth = (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['admin_id']));
-
-// Constant-time header key comparison; query parameters are never accepted for secret validation
-$isDiagnosticAuthorized = ($configuredSecret !== '' && $providedHeaderKey !== '' && hash_equals($configuredSecret, $providedHeaderKey)) || $isAdminAuth;
 
 // Determine Probe Type: Protected Diagnostics vs Public Liveness
 $isDiagnosticRequested = isset($_SERVER['HTTP_X_HEALTH_KEY']) || isset($_GET['diagnostic']) || isset($_GET['readiness']);
+
+// Constant-time header key comparison; query parameters are never accepted for secret validation
+$isHeaderAuthorized = ($configuredSecret !== '' && $providedHeaderKey !== '' && hash_equals($configuredSecret, $providedHeaderKey));
+$isAdminAuth = false;
+$preloadedConfig = false;
+
+if ($isDiagnosticRequested && !$isHeaderAuthorized) {
+    // Only inspect an existing admin session on protected diagnostic requests (never on public liveness)
+    $hasSessionData = (session_status() === PHP_SESSION_ACTIVE);
+    if (session_status() === PHP_SESSION_NONE && !empty($_COOKIE[session_name()])) {
+        $hasSessionData = @session_start(['read_and_close' => true]);
+    }
+    if ($hasSessionData && !empty($_SESSION['admin_id'])) {
+        $adminId = (int)$_SESSION['admin_id'];
+        $now = time();
+        $authAt = (int)($_SESSION['admin_auth_at'] ?? 0);
+        $lastActive = (int)($_SESSION['admin_last_active'] ?? 0);
+        $sessionPwVer = (string)($_SESSION['admin_pw_ver'] ?? '');
+        if ($adminId > 0 && $authAt > 0 && ($now - $authAt) <= 28800 && $lastActive > 0 && ($now - $lastActive) <= 1800 && $sessionPwVer !== '') {
+            try {
+                require_once __DIR__ . '/config.php';
+                $preloadedConfig = true;
+                if (isset($pdo) && $pdo instanceof PDO) {
+                    $stAdm = $pdo->prepare('SELECT password FROM admins WHERE id = ? LIMIT 1');
+                    $stAdm->execute([$adminId]);
+                    $admRow = $stAdm->fetch(PDO::FETCH_ASSOC);
+                    if ($admRow && isset($admRow['password']) && hash_equals(hash('sha256', (string)$admRow['password']), $sessionPwVer)) {
+                        $isAdminAuth = true;
+                    }
+                }
+            } catch (Throwable $e) {
+                $isAdminAuth = false;
+            }
+        }
+    }
+}
+
+$isDiagnosticAuthorized = $isHeaderAuthorized || $isAdminAuth;
 
 $dhakaNowIso = static function (): string {
     return (new DateTimeImmutable('now', new DateTimeZone('Asia/Dhaka')))->format(DateTimeInterface::ATOM);

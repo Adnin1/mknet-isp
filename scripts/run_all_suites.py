@@ -275,22 +275,94 @@ def main() -> int:
         return run_self_tests()
 
     repo = pathlib.Path(__file__).resolve().parent.parent
-    work = pathlib.Path(r"C:\Users\mahin khan\.gemini\antigravity\scratch\mknet_runner_work")
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
+    work = pathlib.Path(tempfile.mkdtemp(prefix="mknet_runner_work_"))
     logs_dir = work / "logs"
     logs_dir.mkdir()
+
+    php_bin = shutil.which("php") or r"C:\xampp\php\php.exe"
+    db_host = os.environ.get("DB_HOST", "127.0.0.1")
+    db_name = os.environ.get("DB_NAME", "mknet")
+    db_user = os.environ.get("DB_USER", "root")
+    db_pass = os.environ.get("DB_PASS", "")
+
+    test_cfg_path = work / "test_db_cfg.php"
+    test_cfg_path.write_text(
+        "<?php\nreturn [\n"
+        f"    'host' => {json.dumps(db_host)},\n"
+        f"    'name' => {json.dumps(db_name)},\n"
+        f"    'user' => {json.dumps(db_user)},\n"
+        f"    'pass' => {json.dumps(db_pass)},\n"
+        "];\n",
+        encoding="utf-8",
+    )
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
 
-    dr_fwd = str(repo).replace("\\", "/")
-    logs_fwd = str(work).replace("\\", "/")
-    httpd_conf = work / "httpd.conf"
-    httpd_conf.write_text(
-        f"""ServerRoot "C:/xampp/apache"
+    # Check if MariaDB is already running on 127.0.0.1:3306 (e.g. GitHub Actions service)
+    mproc = None
+    db_already_up = False
+    try:
+        with socket.create_connection((db_host, 3306), timeout=1):
+            db_already_up = True
+    except OSError:
+        db_already_up = False
+
+    if not db_already_up:
+        mysql_install_db = r"C:\xampp\mysql\bin\mysql_install_db.exe"
+        mysqld_bin = r"C:\xampp\mysql\bin\mysqld.exe"
+        mysqladmin_bin = r"C:\xampp\mysql\bin\mysqladmin.exe"
+        if not pathlib.Path(mysqld_bin).exists():
+            print(f"ERROR: No MariaDB server on {db_host}:3306 and {mysqld_bin} not found.", file=sys.stderr)
+            shutil.rmtree(work, ignore_errors=True)
+            return 1
+        mysql_data = work / "mysql_data"
+        init_res = subprocess.run([mysql_install_db, f"--datadir={mysql_data}"], capture_output=True, text=True)
+        if init_res.returncode != 0:
+            print(f"ERROR: mysql_install_db failed: {init_res.stderr}", file=sys.stderr)
+            shutil.rmtree(work, ignore_errors=True)
+            return 1
+        mproc = subprocess.Popen(
+            [mysqld_bin, f"--datadir={mysql_data}", "--port=3306", "--bind-address=127.0.0.1"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(30):
+            time.sleep(0.4)
+            if subprocess.run([mysqladmin_bin, "-h", db_host, "-u", db_user, "ping"], capture_output=True).returncode == 0:
+                break
+
+    clean_env = os.environ.copy()
+    for k in [
+        "MKNET_ENV", "APP_ENV", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASS",
+        "MKNET_CONFIG_PATH", "DB_CONFIG_PATH",
+        "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
+    ]:
+        clean_env.pop(k, None)
+    clean_env["NO_PROXY"] = "127.0.0.1,localhost"
+    clean_env["no_proxy"] = "127.0.0.1,localhost"
+
+    local_env = clean_env.copy()
+    local_env.update({
+        "MKNET_ENV": "local",
+        "APP_ENV": "local",
+        "DB_HOST": db_host,
+        "DB_NAME": db_name,
+        "DB_USER": db_user,
+        "DB_PASS": db_pass,
+        "MKNET_CONFIG_PATH": str(test_cfg_path),
+        "MKNET_TEST_BASE_URL": f"http://127.0.0.1:{port}",
+    })
+
+    httpd_bin = r"C:\xampp\apache\bin\httpd.exe"
+    if os.name == "nt" and pathlib.Path(httpd_bin).exists():
+        dr_fwd = str(repo).replace("\\", "/")
+        logs_fwd = str(work).replace("\\", "/")
+        cfg_fwd = str(test_cfg_path).replace("\\", "/")
+        httpd_conf = work / "httpd.conf"
+        httpd_conf.write_text(
+            f"""ServerRoot "C:/xampp/apache"
 Listen 127.0.0.1:{port}
 LoadModule access_compat_module modules/mod_access_compat.so
 LoadModule authz_core_module modules/mod_authz_core.so
@@ -311,34 +383,22 @@ TypesConfig "C:/xampp/apache/conf/mime.types"
 DocumentRoot "{dr_fwd}"
 SetEnv MKNET_ENV local
 SetEnv APP_ENV local
-SetEnv DB_HOST 127.0.0.1
-SetEnv DB_NAME mknet
-SetEnv DB_USER root
-SetEnv DB_PASS ""
-SetEnv MKNET_CONFIG_PATH "C:/Users/mahin khan/.gemini/antigravity/scratch/test_db_cfg.php"
+SetEnv DB_HOST {db_host}
+SetEnv DB_NAME {db_name}
+SetEnv DB_USER {db_user}
+SetEnv DB_PASS "{db_pass}"
+SetEnv MKNET_CONFIG_PATH "{cfg_fwd}"
 <Directory "{dr_fwd}">
     AllowOverride All
     Require all granted
 </Directory>
 """,
-        encoding="utf-8",
-    )
+            encoding="utf-8",
+        )
+        aproc = subprocess.Popen([httpd_bin, "-f", str(httpd_conf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        aproc = subprocess.Popen([php_bin, "-S", f"127.0.0.1:{port}", "-t", str(repo)], env=local_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    mproc = subprocess.Popen(
-        [r"C:\xampp\mysql\bin\mysqld.exe", r"--defaults-file=C:\xampp\mysql\bin\my.ini"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    for _ in range(25):
-        time.sleep(0.4)
-        if subprocess.run([r"C:\xampp\mysql\bin\mysqladmin.exe", "-u", "root", "ping"], capture_output=True).returncode == 0:
-            break
-
-    aproc = subprocess.Popen(
-        [r"C:\xampp\apache\bin\httpd.exe", "-f", str(httpd_conf)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
     for _ in range(25):
         time.sleep(0.2)
         try:
@@ -347,38 +407,29 @@ SetEnv MKNET_CONFIG_PATH "C:/Users/mahin khan/.gemini/antigravity/scratch/test_d
         except OSError:
             pass
 
-    clean_env = os.environ.copy()
-    for k in [
-        "MKNET_ENV", "APP_ENV", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASS",
-        "MKNET_CONFIG_PATH", "DB_CONFIG_PATH",
-        "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
-    ]:
-        clean_env.pop(k, None)
-    clean_env["NO_PROXY"] = "127.0.0.1,localhost"
-    clean_env["no_proxy"] = "127.0.0.1,localhost"
-
-    local_env = clean_env.copy()
-    local_env.update({
-        "MKNET_ENV": "local",
-        "APP_ENV": "local",
-        "DB_HOST": "127.0.0.1",
-        "DB_NAME": "mknet",
-        "DB_USER": "root",
-        "DB_PASS": "",
-        "MKNET_CONFIG_PATH": r"C:\Users\mahin khan\.gemini\antigravity\scratch\test_db_cfg.php",
-        "MKNET_TEST_BASE_URL": f"http://127.0.0.1:{port}",
-    })
-
     results = []
     created_uploads_pkg = not (repo / "uploads" / "packages").exists()
     try:
+        # Deterministic isolated schema & synthetic fixture bootstrap
+        boot_res = subprocess.run(
+            [php_bin, str(repo / "scripts" / "bootstrap_ci_test_db.php"), "--reset"],
+            cwd=str(repo),
+            env=local_env,
+            capture_output=True,
+            text=True,
+        )
+        if boot_res.returncode != 0:
+            print(f"ERROR: bootstrap_ci_test_db.php failed:\n{boot_res.stdout}\n{boot_res.stderr}", file=sys.stderr)
+            return 1
+        print(boot_res.stdout.strip(), flush=True)
+
         (repo / "uploads" / "packages").mkdir(parents=True, exist_ok=True)
         test_files = sorted((repo / "scripts").glob("test_*.php"))
         for idx, tf in enumerate(test_files, 1):
             use_env = clean_env if tf.name in CLEAN_ENV_TESTS else local_env
             lf_path = logs_dir / f"{tf.name}.log"
             rc, status, dt = run_suite_subprocess(
-                [r"C:\xampp\php\php.exe", str(tf)],
+                [php_bin, str(tf)],
                 repo,
                 use_env,
                 lf_path,
@@ -388,20 +439,24 @@ SetEnv MKNET_CONFIG_PATH "C:/Users/mahin khan/.gemini/antigravity/scratch/test_d
             results.append({"test": tf.name, "category": cat, "exit_code": rc, "status": status, "duration_s": dt})
             print(f"[{idx}/{len(test_files)} {cat}] {tf.name}: exit={rc} status={status} ({dt}s)", flush=True)
             if status != "PASS":
-                for fl in lf_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                    if "FAIL" in fl or "Fatal" in fl or "SKIP" in fl or "Summary:" in fl:
-                        print("   ->", fl.strip(), flush=True)
+                lines = lf_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                matched = [fl.strip() for fl in lines if "FAIL" in fl or "Fatal" in fl or "SKIP" in fl or "Summary:" in fl]
+                if not matched:
+                    matched = [fl.strip() for fl in lines[-5:] if fl.strip()]
+                for m in matched:
+                    print("   ->", m, flush=True)
     finally:
         aproc.terminate()
         try:
             aproc.wait(timeout=5)
         except Exception:
             aproc.kill()
-        subprocess.run([r"C:\xampp\mysql\bin\mysqladmin.exe", "-u", "root", "shutdown"], capture_output=True)
-        try:
-            mproc.wait(timeout=10)
-        except Exception:
-            mproc.kill()
+        if mproc is not None:
+            subprocess.run([r"C:\xampp\mysql\bin\mysqladmin.exe", "-h", db_host, "-u", db_user, "shutdown"], capture_output=True)
+            try:
+                mproc.wait(timeout=10)
+            except Exception:
+                mproc.kill()
         if created_uploads_pkg:
             shutil.rmtree(repo / "uploads" / "packages", ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)

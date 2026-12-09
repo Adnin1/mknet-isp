@@ -225,6 +225,45 @@ try {
     $seededJson = json_decode($seededRaw, true);
     assert_test("Authorized readiness counts pending=1, failed=1, delivery_unknown=1, expired_lease=1, active=1", ($seededJson['status'] ?? '') === 'DOWN' && ($seededJson['outbox_status'] ?? '') === 'degraded' && ($seededJson['outbox']['pending'] ?? -1) === 1 && ($seededJson['outbox']['failed'] ?? -1) === 1 && ($seededJson['outbox']['delivery_unknown'] ?? -1) === 1 && ($seededJson['outbox']['processing_expired_lease'] ?? -1) === 1 && ($seededJson['outbox']['processing_active'] ?? -1) === 1 && ($seededJson['outbox_backlog'] ?? -1) === 4);
     assert_test("Authorized readiness never exposes event payloads or credentials", strpos($seededRaw, 'DO_NOT_LEAK_PAYLOAD') === false && strpos($seededRaw, 'test-token-777') === false);
+
+    // 5d: Invalid X-Health-Key must return FORBIDDEN
+    $outBadKey = [];
+    $cmdBadKey = "$phpBinary -r " . escapeshellarg("putenv('MKNET_HEALTH_KEY=test-token-777'); \$_SERVER['HTTP_X_HEALTH_KEY'] = 'wrong-key-000'; require '$healthPath';") . " 2>&1";
+    exec($cmdBadKey, $outBadKey, $rcBadKey);
+    $badKeyJson = json_decode(implode("\n", $outBadKey), true);
+    assert_test("Invalid X-Health-Key returns FORBIDDEN status", ($badKeyJson['status'] ?? '') === 'FORBIDDEN');
+
+    // 5e & 5f: Admin session cookie verification on ?readiness=1 (valid vs mismatched pw_ver / expired)
+    $hPdo->exec("CREATE TABLE IF NOT EXISTS `admins` (`id` int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, `username` varchar(64) NOT NULL, `password` varchar(255) NOT NULL) ENGINE=InnoDB");
+    $admPwHash = password_hash('ValidAdminPass!99', PASSWORD_BCRYPT);
+    $stAdmIns = $hPdo->prepare("INSERT INTO `admins` (`id`, `username`, `password`) VALUES (1, 'diag_admin', ?)");
+    $stAdmIns->execute([$admPwHash]);
+    $admPwVer = hash('sha256', $admPwHash);
+
+    $sessDir = sys_get_temp_dir() . '/mknet_health_sess_' . bin2hex(random_bytes(4));
+    @mkdir($sessDir, 0700, true);
+    try {
+        $sessIdValid = 'mknetdiagvalid' . bin2hex(random_bytes(4));
+        $outSessWrite = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdValid'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outSessWrite, $rcSw1);
+        $outSessAuth = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdValid'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdValid'; require '$healthPath';") . " 2>&1", $outSessAuth, $rcSa1);
+        $sessAuthJson = json_decode(implode("\n", $outSessAuth), true);
+        assert_test("Valid admin session cookie authorizes ?readiness=1 diagnostics", in_array(($sessAuthJson['status'] ?? ''), ['UP', 'DOWN'], true) && isset($sessAuthJson['outbox']));
+
+        $sessIdBad = 'mknetdiagbad' . bin2hex(random_bytes(4));
+        $outSessBadWrite = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdBad'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = 'stale_wrong_ver'; session_write_close();"), $outSessBadWrite, $rcSw2);
+        $outSessBad = [];
+        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdBad'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdBad'; require '$healthPath';") . " 2>&1", $outSessBad, $rcSb1);
+        $sessBadJson = json_decode(implode("\n", $outSessBad), true);
+        assert_test("Stale/mismatched admin session password version is rejected with FORBIDDEN", ($sessBadJson['status'] ?? '') === 'FORBIDDEN');
+    } finally {
+        foreach (glob($sessDir . '/*') ?: [] as $sf) {
+            @unlink($sf);
+        }
+        @rmdir($sessDir);
+    }
 } finally {
     if (isset($hAdminPdo)) {
         $hAdminPdo->exec("DROP DATABASE IF EXISTS `{$dispHealthDb}`");
