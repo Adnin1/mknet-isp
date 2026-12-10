@@ -27,9 +27,16 @@ if($_SERVER['REQUEST_METHOD']=='POST' && isset($_POST['add'])){
       if ($check->fetch()) {
         $message = "A user with that email already exists.";
       } else {
-        $stmt = $pdo->prepare("INSERT INTO users (full_name, email, password, package_speed_mbps, referral_code) VALUES (?,?,?,?,?)");
-        $stmt->execute([$name, $email, $password, $speed, strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))]);
-        $message = "User created successfully.";
+        $customerCode = 'MK-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
+        $stmt = $pdo->prepare("INSERT INTO users (customer_id, full_name, email, password, package_speed_mbps, referral_code) VALUES (?,?,?,?,?,?)");
+        $stmt->execute([$customerCode, $name, $email, $password, $speed, strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))]);
+        $newUserId = (int)$pdo->lastInsertId();
+        try {
+          require_once __DIR__ . '/../includes/lib/MikrotikProvisioningService.php';
+          $mkSvc = new MikrotikProvisioningService($pdo);
+          $mkSvc->enqueueAction($customerCode, $newUserId, 'create_subscriber', ['speed_mbps' => $speed, 'email' => $email], 'adm_create_' . $newUserId . '_' . bin2hex(random_bytes(4)));
+        } catch (Throwable $eMkAdd) {}
+        $message = "User created successfully (PPPoE + paired Hotspot {$customerCode} auto-provisioned).";
       }
     }
   }

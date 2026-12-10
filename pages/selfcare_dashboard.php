@@ -233,6 +233,51 @@ $customerId = $user['customer_id'] ?: ('MK-' . str_pad((string)$user['id'], 8, '
 $serviceStatus = $user['service_status'] ?? 'pending_activation';
 $accountStatus = $user['account_status'] ?? 'active';
 
+// All-in-One Technical Telemetry: Assigned ONU/MAC, Optical Laser/OLT PON, Hotspot, Active Session & Ledger
+$assignedOnu = null;
+try {
+    $onuStmt = $pdo->prepare("SELECT equipment_type, brand_model, serial_number, mac_address, status, assigned_at FROM equipment_inventory WHERE assigned_user_id = ? ORDER BY FIELD(equipment_type, 'onu', 'router'), id DESC LIMIT 1");
+    $onuStmt->execute([$userId]);
+    $assignedOnu = $onuStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+} catch (Throwable $eOnu) {}
+
+$ponLink = null;
+try {
+    $ponStmt = $pdo->prepare("SELECT l.pon_port, l.pop_area, l.rx_power_dbm, l.link_status, l.updated_at, o.name AS olt_name FROM olt_pon_links l LEFT JOIN olt_devices o ON l.olt_id = o.id WHERE l.user_id = ? ORDER BY l.id DESC LIMIT 1");
+    $ponStmt->execute([$userId]);
+    $ponLink = $ponStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+} catch (Throwable $ePon) {}
+
+$pairedHotspot = null;
+try {
+    $hsStmt = $pdo->prepare("SELECT hotspot_username, hotspot_profile, status, created_at FROM hotspot_users WHERE user_id = ? LIMIT 1");
+    $hsStmt->execute([$userId]);
+    $pairedHotspot = $hsStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+} catch (Throwable $eHs) {}
+
+$latestProvisioning = null;
+try {
+    $pqStmt = $pdo->prepare("SELECT service_type, action, status, updated_at, created_at FROM provisioning_queue WHERE user_id = ? ORDER BY id DESC LIMIT 1");
+    $pqStmt->execute([$userId]);
+    $latestProvisioning = $pqStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+} catch (Throwable $ePq) {}
+
+$paymentLedger = [];
+try {
+    $plStmt = $pdo->prepare("SELECT gateway, gateway_tx_id, amount_bdt, status, created_at FROM payment_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 6");
+    $plStmt->execute([$userId]);
+    $paymentLedger = $plStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (Throwable $ePl) {}
+
+$outboxAlerts = [];
+try {
+    $obStmt = $pdo->prepare("SELECT event_type, channel, delivery_status, created_at, delivered_at FROM payment_notification_outbox WHERE user_id = ? ORDER BY id DESC LIMIT 6");
+    $obStmt->execute([$userId]);
+    $outboxAlerts = $obStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (Throwable $eOb) {}
+
+$showExpiryPopup = ($isExpired || $isGracePeriod || ($remainingDays !== null && $remainingDays <= 3) || !empty($pendingInvoice));
+
 $notice = $_GET['notice'] ?? '';
 $error = $_GET['error'] ?? '';
 
@@ -416,6 +461,7 @@ include __DIR__ . '/../includes/header.php';
     <!-- Quick Action Navigation Pills -->
     <div class="sc-quick-pills">
         <a href="#connectionSection" class="sc-pill"><i class="fa-solid fa-signal" style="color:#38bdf8;"></i> Connection & Package</a>
+        <a href="#technicalSection" class="sc-pill"><i class="fa-solid fa-microchip" style="color:#22d3ee;"></i> PPPoE, ONU & Laser</a>
         <a href="#usageSection" class="sc-pill"><i class="fa-solid fa-chart-line" style="color:#34d399;"></i> Real Bandwidth Usage</a>
         <a href="#billingSection" class="sc-pill"><i class="fa-solid fa-receipt" style="color:#fbbf24;"></i> Invoices & Billing</a>
         <a href="#appointmentSection" class="sc-pill"><i class="fa-solid fa-calendar-check" style="color:#a855f7;"></i> Book Technician</a>
@@ -970,7 +1016,172 @@ include __DIR__ . '/../includes/header.php';
         <?php endif; ?>
     </div>
 
+    <!-- All-in-One Technical Telemetry: PPPoE Info, Active Session, ONU & MAC, Optical Laser & Ping Test -->
+    <div class="sc-grid-2" id="technicalSection" style="margin-top: 24px;">
+        <div class="sc-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+                <h3 style="margin:0;font-size:1.15rem;font-weight:700;color:#22d3ee;">
+                    <i class="fa-solid fa-network-wired"></i> PPPoE, Active Session & Hotspot
+                </h3>
+                <span class="badge-status <?= $accountStatus === 'active' ? 'badge-active' : 'badge-warning' ?>">
+                    <?= h(strtoupper($accountStatus)) ?>
+                </span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">PPPoE Username</div>
+                    <div style="font-weight:700;color:#fff;margin-top:2px;"><?= h($customerId) ?></div>
+                    <div style="color:#64748b;font-size:0.74rem;">MTU 1492 · <?= (int)($package['speed_mbps'] ?? $user['package_speed_mbps'] ?? 20) ?> Mbps Profile</div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">Active Session / Sync</div>
+                    <div style="font-weight:700;color:#34d399;margin-top:2px;">
+                        <?= $accountStatus === 'active' ? 'Session Ready' : 'Paused / Hold' ?>
+                    </div>
+                    <div style="color:#64748b;font-size:0.74rem;">
+                        <?= $latestProvisioning ? ('Last sync: ' . h((string)$latestProvisioning['action']) . ' (' . h((string)$latestProvisioning['status']) . ')') : 'RouterOS Queue Idle' ?>
+                    </div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">Paired Hotspot Account</div>
+                    <div style="font-weight:700;color:#38bdf8;margin-top:2px;">
+                        <?= $pairedHotspot ? h((string)$pairedHotspot['hotspot_username']) : h($customerId) ?>
+                    </div>
+                    <div style="color:#64748b;font-size:0.74rem;">
+                        <?= $pairedHotspot ? (h((string)$pairedHotspot['hotspot_profile']) . ' · ' . h((string)$pairedHotspot['status'])) : 'Auto-linked with PPPoE' ?>
+                    </div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">Live Ping & Latency Test</div>
+                    <div id="scPingResult" style="font-weight:700;color:#facc15;margin-top:2px;">Ready</div>
+                    <button type="button" id="scRunPingBtn" class="sc-btn sc-btn-outline" style="padding:4px 10px;font-size:0.76rem;margin-top:6px;">
+                        <i class="fa-solid fa-wave-square"></i> Run Ping Test
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="sc-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+                <h3 style="margin:0;font-size:1.15rem;font-weight:700;color:#a78bfa;">
+                    <i class="fa-solid fa-satellite-dish"></i> ONU Info, MAC & Optical Laser
+                </h3>
+                <?php
+                    $rxVal = ($ponLink && $ponLink['rx_power_dbm'] !== null) ? (float)$ponLink['rx_power_dbm'] : null;
+                    $laserLabel = $ponLink ? strtoupper((string)$ponLink['link_status']) : 'NOT MAPPED';
+                ?>
+                <span class="badge-status <?= ($ponLink && $ponLink['link_status'] === 'online') ? 'badge-active' : 'badge-warning' ?>">
+                    <?= h($laserLabel) ?>
+                </span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">ONU Model & Serial</div>
+                    <div style="font-weight:700;color:#fff;margin-top:2px;"><?= $assignedOnu ? h((string)$assignedOnu['brand_model']) : 'Not Assigned' ?></div>
+                    <div style="color:#64748b;font-size:0.74rem;">S/N: <?= $assignedOnu ? h((string)$assignedOnu['serial_number']) : '—' ?></div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">ONU MAC Address</div>
+                    <div style="font-weight:700;color:#38bdf8;margin-top:2px;font-family:monospace;"><?= ($assignedOnu && !empty($assignedOnu['mac_address'])) ? h((string)$assignedOnu['mac_address']) : 'Pending Sync' ?></div>
+                    <div style="color:#64748b;font-size:0.74rem;">Hardware Status: <?= $assignedOnu ? h((string)$assignedOnu['status']) : '—' ?></div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">Optical Laser RX Power</div>
+                    <div style="font-weight:700;color:<?= ($rxVal !== null && $rxVal >= -25.0) ? '#34d399' : '#fbbf24' ?>;margin-top:2px;">
+                        <?= $rxVal !== null ? h(number_format($rxVal, 2)) . ' dBm' : 'Awaiting OLT Telemetry' ?>
+                    </div>
+                    <div style="color:#64748b;font-size:0.74rem;">Optimal Range: -14 to -25 dBm</div>
+                </div>
+                <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
+                    <div style="color:#94a3b8;font-size:0.76rem;">OLT & PON Port</div>
+                    <div style="font-weight:700;color:#fff;margin-top:2px;"><?= $ponLink ? h((string)($ponLink['olt_name'] ?: 'OLT')) : 'Not Linked' ?></div>
+                    <div style="color:#64748b;font-size:0.74rem;">Port: <?= $ponLink ? h((string)$ponLink['pon_port']) : '—' ?></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Ledger & Automatic SMS / Voice Notification History -->
+    <div class="sc-grid-2" id="alertsSection" style="margin-top: 24px;">
+        <div class="sc-card">
+            <h3 style="margin:0 0 14px;font-size:1.15rem;font-weight:700;color:#fbbf24;">
+                <i class="fa-solid fa-book"></i> Payment & Laser Ledger History
+            </h3>
+            <?php if (empty($paymentLedger)): ?>
+                <p style="color:#94a3b8;font-size:0.86rem;margin:0;">No gateway payment transactions recorded yet.</p>
+            <?php else: ?>
+                <div style="overflow-x:auto;">
+                    <table class="sc-table">
+                        <tr><th>Gateway</th><th>Tx ID</th><th>Amount</th><th>Status</th></tr>
+                        <?php foreach ($paymentLedger as $pl): ?>
+                            <tr>
+                                <td><?= h(strtoupper((string)$pl['gateway'])) ?></td>
+                                <td style="font-family:monospace;font-size:0.78rem;"><?= h((string)$pl['gateway_tx_id']) ?></td>
+                                <td>BDT <?= number_format((float)$pl['amount_bdt'], 0) ?></td>
+                                <td><?= h(strtoupper((string)$pl['status'])) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="sc-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <h3 style="margin:0;font-size:1.15rem;font-weight:700;color:#f472b6;">
+                    <i class="fa-solid fa-bell"></i> SMS, Renewal & Voice Alerts
+                </h3>
+                <button type="button" id="scPlayVoiceAlertBtn" class="sc-btn sc-btn-outline" style="padding:5px 10px;font-size:0.76rem;">
+                    <i class="fa-solid fa-volume-high"></i> Play Voice Status
+                </button>
+            </div>
+            <?php if (empty($outboxAlerts) && empty($notifications)): ?>
+                <p style="color:#94a3b8;font-size:0.86rem;margin:0;">No SMS or renewal alerts queued yet.</p>
+            <?php else: ?>
+                <div style="display:grid;gap:8px;font-size:0.84rem;">
+                    <?php foreach ($outboxAlerts as $oa): ?>
+                        <div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.6);border:1px solid rgba(255,255,255,0.06);">
+                            <strong><?= h(strtoupper((string)$oa['event_type'])) ?></strong> (<?= h((string)$oa['channel']) ?>)
+                            <span style="float:right;color:#34d399;"><?= h(strtoupper((string)$oa['delivery_status'])) ?></span>
+                            <div style="color:#64748b;font-size:0.75rem;margin-top:2px;"><?= h((string)$oa['created_at']) ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php foreach ($notifications as $nf): ?>
+                        <div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.6);border:1px solid rgba(255,255,255,0.06);">
+                            <strong><?= h((string)($nf['title'] ?? 'Alert')) ?></strong>
+                            <div style="color:#cbd5e1;font-size:0.8rem;margin-top:2px;"><?= h((string)($nf['message'] ?? '')) ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+
 </div>
+
+<?php if ($showExpiryPopup): ?>
+<div id="scExpiryPopupModal" role="dialog" aria-modal="true" aria-labelledby="scExpiryPopupTitle" style="position:fixed;inset:0;background:rgba(2,6,23,0.78);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div style="max-width:460px;width:100%;background:#0f172a;border:1px solid rgba(248,113,113,0.55);border-radius:18px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,0.6);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 id="scExpiryPopupTitle" style="margin:0;color:#f87171;font-size:1.2rem;"><i class="fa-solid fa-triangle-exclamation"></i> Expiry & Renewal Alert</h3>
+            <button type="button" onclick="document.getElementById('scExpiryPopupModal').style.display='none'" style="background:none;border:none;color:#94a3b8;font-size:1.2rem;cursor:pointer;">&times;</button>
+        </div>
+        <p style="color:#e2e8f0;font-size:0.92rem;line-height:1.5;margin:0 0 16px;">
+            <?= $isExpired ? 'Your internet plan has expired.' : ($isGracePeriod ? 'Your connection is in the 7-day grace period.' : ($pendingInvoice ? 'You have a pending invoice awaiting payment.' : 'Your internet plan expires in ' . (int)$remainingDays . ' day(s).')) ?>
+            Renew now to avoid automatic disconnection and receive instant SMS confirmation.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <?php if ($pendingInvoice): ?>
+                <a href="<?= base_url('pages/payment_redirect.php?invoice_id=' . (int)$pendingInvoice['id']) ?>" class="sc-btn sc-btn-primary">Pay Now</a>
+            <?php else: ?>
+                <a href="#connectionSection" onclick="document.getElementById('scExpiryPopupModal').style.display='none'" class="sc-btn sc-btn-primary">Renew Plan</a>
+            <?php endif; ?>
+            <button type="button" id="scModalVoiceBtn" class="sc-btn sc-btn-outline"><i class="fa-solid fa-volume-high"></i> Play Voice Alert</button>
+            <button type="button" onclick="document.getElementById('scExpiryPopupModal').style.display='none'" class="sc-btn sc-btn-outline">Dismiss</button>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Real Chart.js Bandwidth Script -->
 <script>
@@ -1027,6 +1238,51 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
     });
+
+    // Built-in Live Ping Test
+    const pingBtn = document.getElementById('scRunPingBtn');
+    const pingRes = document.getElementById('scPingResult');
+    if (pingBtn && pingRes) {
+        pingBtn.addEventListener('click', async function() {
+            pingBtn.disabled = true;
+            pingRes.textContent = 'Pinging...';
+            const times = [];
+            for (let i = 0; i < 4; i++) {
+                const t0 = performance.now();
+                try {
+                    await fetch('<?= base_url('health.php') ?>?t=' + Date.now(), { cache: 'no-store' });
+                    times.push(Math.round(performance.now() - t0));
+                } catch (e) {}
+            }
+            if (times.length > 0) {
+                const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
+                const min = Math.min(...times);
+                const max = Math.max(...times);
+                pingRes.textContent = avg + ' ms avg (' + min + '-' + max + ' ms, ' + (4 - times.length) + ' loss)';
+            } else {
+                pingRes.textContent = 'Unreachable';
+            }
+            pingBtn.disabled = false;
+        });
+    }
+
+    // Automatic Voice Alert (Web Speech Synthesis)
+    function speakStatusAlert() {
+        if (!('speechSynthesis' in window)) return;
+        const msg = new SpeechSynthesisUtterance(<?= json_encode(
+            'MK Net Alert for ' . $customerId . '. '
+            . ($isExpired ? 'Your internet package has expired. Please renew now.'
+                : ($remainingDays !== null && $remainingDays <= 3 ? "Your internet package expires in {$remainingDays} days."
+                : 'Your internet connection is active.'))
+        ) ?>);
+        msg.rate = 1.0;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(msg);
+    }
+    const vBtn1 = document.getElementById('scPlayVoiceAlertBtn');
+    const vBtn2 = document.getElementById('scModalVoiceBtn');
+    if (vBtn1) vBtn1.addEventListener('click', speakStatusAlert);
+    if (vBtn2) vBtn2.addEventListener('click', speakStatusAlert);
 });
 </script>
 

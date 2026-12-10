@@ -57,14 +57,51 @@ class MikrotikProvisioningService {
         }
 
         $paramsJson = json_encode($parameters, JSON_UNESCAPED_SLASHES);
+        $serviceType = trim((string)($parameters['service_type'] ?? 'pppoe'));
+        if (!in_array($serviceType, ['pppoe', 'hotspot'], true)) {
+            $serviceType = 'pppoe';
+        }
         $insert = $this->pdo->prepare(
             "INSERT INTO provisioning_queue (customer_id, user_id, service_type, action, parameters_json, status, idempotency_key, created_at)
-             VALUES (?, ?, 'pppoe', ?, ?, 'pending', ?, NOW())"
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, NOW())"
         );
-        $insert->execute([$customerId, $userId, $action, $paramsJson, $idempotencyKey]);
+        $insert->execute([$customerId, $userId, $serviceType, $action, $paramsJson, $idempotencyKey]);
         $queueId = (int)$this->pdo->lastInsertId();
 
-        $this->logAudit($userId, 'enqueue_provisioning', "Enqueued {$action} for customer {$customerId} (Queue ID: {$queueId})");
+        // Auto-create paired Hotspot user whenever a PPPoE subscriber is created
+        if ($action === 'create_subscriber' && $serviceType === 'pppoe') {
+            $speedMbps = max(1, (int)($parameters['speed_mbps'] ?? 20));
+            $hotspotProfile = 'hotspot-' . $speedMbps . 'M';
+            $hotspotUser = $customerId;
+            try {
+                $this->pdo->prepare(
+                    "INSERT INTO hotspot_users (user_id, customer_id, hotspot_username, hotspot_profile, status)
+                     VALUES (?, ?, ?, ?, 'active')
+                     ON DUPLICATE KEY UPDATE hotspot_profile = VALUES(hotspot_profile), status = 'active'"
+                )->execute([(int)($userId ?? 0), $customerId, $hotspotUser, $hotspotProfile]);
+            } catch (Throwable $eHs) {
+                try {
+                    $this->pdo->prepare(
+                        "INSERT OR IGNORE INTO hotspot_users (user_id, customer_id, hotspot_username, hotspot_profile, status)
+                         VALUES (?, ?, ?, ?, 'active')"
+                    )->execute([(int)($userId ?? 0), $customerId, $hotspotUser, $hotspotProfile]);
+                } catch (Throwable $eHs2) {}
+            }
+            try {
+                $hsKey = $idempotencyKey . '_hotspot';
+                $hsChk = $this->pdo->prepare("SELECT id FROM provisioning_queue WHERE idempotency_key = ? LIMIT 1");
+                $hsChk->execute([$hsKey]);
+                if (!$hsChk->fetch()) {
+                    $hsParams = json_encode(array_merge($parameters, ['service_type' => 'hotspot', 'hotspot_username' => $hotspotUser, 'hotspot_profile' => $hotspotProfile]), JSON_UNESCAPED_SLASHES);
+                    $this->pdo->prepare(
+                        "INSERT INTO provisioning_queue (customer_id, user_id, service_type, action, parameters_json, status, idempotency_key, created_at)
+                         VALUES (?, ?, 'hotspot', 'create_subscriber', ?, 'pending', ?, NOW())"
+                    )->execute([$customerId, $userId, $hsParams, $hsKey]);
+                }
+            } catch (Throwable $eHsQ) {}
+        }
+
+        $this->logAudit($userId, 'enqueue_provisioning', "Enqueued {$action} ({$serviceType}) for customer {$customerId} (Queue ID: {$queueId})");
 
         return [
             'status' => 'enqueued',

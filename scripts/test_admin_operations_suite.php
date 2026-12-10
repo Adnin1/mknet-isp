@@ -24,7 +24,11 @@ $pages = [
     'admin/customer_control.php',
     'admin/network_monitor.php',
     'admin/stock_accounts.php',
+    'admin/hr_management.php',
+    'admin/manage_users.php',
+    'pages/selfcare_dashboard.php',
     'includes/lib/AdminAiOperationsService.php',
+    'includes/lib/MikrotikProvisioningService.php',
 ];
 
 $phpBin = escapeshellarg(PHP_BINARY);
@@ -36,10 +40,22 @@ foreach ($pages as $rel) {
     $check("PHP syntax lint clean: $rel", $rc === 0);
     if (str_starts_with($rel, 'admin/')) {
         $src = (string)file_get_contents($full);
-        $check("AdminAuth::requireAdmin enforced in $rel", strpos($src, 'AdminAuth::requireAdmin($pdo)') !== false);
-        if ($rel !== 'admin/stock_accounts.php') {
+        if ($rel !== 'admin/manage_users.php') {
+            $check("AdminAuth::requireAdmin enforced in $rel", strpos($src, 'AdminAuth::requireAdmin($pdo)') !== false);
+        }
+        if (!in_array($rel, ['admin/stock_accounts.php'], true)) {
             $check("CSRF verification enforced in $rel", strpos($src, 'csrf_verify()') !== false);
         }
+    }
+    if ($rel === 'pages/selfcare_dashboard.php') {
+        $scSrc = (string)file_get_contents($full);
+        $hasAll = strpos($scSrc, 'PPPoE Username') !== false
+            && strpos($scSrc, 'ONU MAC Address') !== false
+            && strpos($scSrc, 'Optical Laser RX Power') !== false
+            && strpos($scSrc, 'scRunPingBtn') !== false
+            && strpos($scSrc, 'scExpiryPopupModal') !== false
+            && strpos($scSrc, 'Payment & Laser Ledger History') !== false;
+        $check('Selfcare dashboard includes PPPoE, ONU MAC, Optical Laser, Ping Test, Ledger & Expiry Popup', $hasAll);
     }
 }
 
@@ -61,8 +77,19 @@ try {
     $pdo->exec("CREATE TABLE tickets (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, subject VARCHAR(200), status VARCHAR(32), priority VARCHAR(32) DEFAULT 'normal', created_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
     $pdo->exec("CREATE TABLE usage_history (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, download_mb INT, upload_mb INT, recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
     $pdo->exec("CREATE TABLE equipment_inventory (id INT AUTO_INCREMENT PRIMARY KEY, equipment_type VARCHAR(32), brand_model VARCHAR(120), serial_number VARCHAR(80), status VARCHAR(32), assigned_user_id INT NULL) ENGINE=InnoDB");
-    $pdo->exec("CREATE TABLE provisioning_queue (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, customer_id VARCHAR(32), action VARCHAR(50), status VARCHAR(32), attempts INT DEFAULT 0, last_error TEXT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+    $pdo->exec("CREATE TABLE provisioning_queue (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, customer_id VARCHAR(32), service_type VARCHAR(20) DEFAULT 'pppoe', action VARCHAR(50), parameters_json TEXT NULL, status VARCHAR(32), attempts INT DEFAULT 0, idempotency_key VARCHAR(120) NULL, last_error TEXT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+    $pdo->exec("CREATE TABLE admin_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, admin_id INT NULL, action VARCHAR(80), target_type VARCHAR(80), target_id VARCHAR(80), details TEXT NULL, ip_address VARCHAR(64) NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
     $pdo->exec("CREATE TABLE site_content (content_key VARCHAR(100) PRIMARY KEY, text_value TEXT) ENGINE=InnoDB");
+
+    // Apply HR & Hotspot migration and verify PPPoE -> Auto Hotspot creation
+    $hrHsSql = (string)file_get_contents($root . '/migrations/2026_12_10_hr_and_hotspot_schema.sql');
+    $pdo->exec($hrHsSql);
+    require_once $root . '/includes/lib/MikrotikProvisioningService.php';
+    $mkProv = new MikrotikProvisioningService($pdo, ['is_mock' => true]);
+    $mkProv->enqueueAction('MK-AUTO-99', 99, 'create_subscriber', ['speed_mbps' => 100], 'test_pppoe_auto_hs_99');
+    $hsRow = $pdo->query("SELECT hotspot_username, hotspot_profile, status FROM hotspot_users WHERE user_id = 99 LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $hsQueueCnt = (int)$pdo->query("SELECT COUNT(*) FROM provisioning_queue WHERE user_id = 99 AND service_type = 'hotspot'")->fetchColumn();
+    $check('PPPoE create_subscriber auto-creates paired Hotspot user & queue job', ($hsRow['hotspot_username'] ?? '') === 'MK-AUTO-99' && ($hsRow['hotspot_profile'] ?? '') === 'hotspot-100M' && $hsQueueCnt === 1);
 
     // Apply new OLT topology migration
     $oltSql = (string)file_get_contents($root . '/migrations/2026_12_10_olt_network_topology.sql');

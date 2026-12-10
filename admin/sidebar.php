@@ -14,11 +14,12 @@
     <li><a href="invoices.php"><i class="fa-solid fa-file-invoice-dollar" style="color:#f472b6;"></i> Invoices & Receipts</a></li>
     <li><a href="manage_reconciliations.php"><i class="fa-solid fa-scale-balanced" style="color:#f59e0b;"></i> Payment Reconciliations</a></li>
 
-    <li style="font-size: 0.75rem; color: #64748b; font-weight: 800; text-transform: uppercase; margin: 16px 0 4px 12px; letter-spacing: 1px;">Operations & Tools</li>
+    <li style="font-size: 0.75rem; color: #64748b; font-weight: 800; text-transform: uppercase; margin: 16px 0 4px 12px; letter-spacing: 1px;">Smart Management</li>
     <li><a href="manage_service_orders.php"><i class="fa-solid fa-clipboard-list" style="color:#38bdf8;"></i> Service Orders & Installs</a></li>
-    <li><a href="manage_equipment.php"><i class="fa-solid fa-server" style="color:#a78bfa;"></i> ONU & Router Inventory</a></li>
+    <li><a href="manage_equipment.php"><i class="fa-solid fa-server" style="color:#a78bfa;"></i> Inventory Management</a></li>
     <li><a href="network_monitor.php"><i class="fa-solid fa-network-wired" style="color:#38bdf8;"></i> OLT & MikroTik Monitor</a></li>
     <li><a href="stock_accounts.php"><i class="fa-solid fa-boxes-stacked" style="color:#34d399;"></i> Stock & Accounts</a></li>
+    <li><a href="hr_management.php"><i class="fa-solid fa-people-group" style="color:#f472b6;"></i> HR & Payroll Management</a></li>
     <li><a href="manage_store_orders.php"><i class="fa-solid fa-cart-flatbed" style="color:#f59e0b;"></i> Store Orders & Fulfilment</a></li>
     <li><a href="manage_campaigns.php"><i class="fa-solid fa-bullseye" style="color:#fbbf24;"></i> 6+1 & Referral Campaigns</a></li>
     <li><a href="manage_addons.php"><i class="fa-solid fa-puzzle-piece" style="color:#a78bfa;"></i> Speed Addons & Boosters</a></li>
