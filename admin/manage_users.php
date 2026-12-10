@@ -157,6 +157,7 @@ try {
         </td>
         <td><?= ($u['account_status'] ?? 'active') === 'paused' ? '<span class="badge badge-low">Paused</span>' : '<span class="badge badge-high">Active</span>' ?></td>
         <td>
+          <a href="customer_control.php?id=<?= (int)$u['id'] ?>" style="color:#34d399;font-weight:700;">360° Control</a> |
           <a href="?edit=<?= h($u['id']) ?>">Edit</a> |
           <form method="post" action="manage_users.php" style="display:inline;margin-left:4px;">
             <?= csrf_field() ?>
