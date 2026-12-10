@@ -598,10 +598,17 @@ class PaymentSettlementService
                     } catch (Throwable $eIgnored) {}
 
                     if ($hasExpiresCol) {
+                        if (!$pdo->inTransaction()) {
+                            throw new RuntimeException('Cannot execute subscriber expiry update without active transaction');
+                        }
                         $days = (int)$meta['duration_days'];
                         $u = $pdo->prepare("SELECT package_expires_at FROM users WHERE id=? FOR UPDATE");
                         $u->execute([$invoice['user_id']]);
-                        $currentExpiry = $u->fetchColumn();
+                        $userRow = $u->fetch(PDO::FETCH_ASSOC);
+                        if ($userRow === false) {
+                            throw new RuntimeException('Failed to lock subscriber row for recharge entitlement update');
+                        }
+                        $currentExpiry = $userRow['package_expires_at'] ?? null;
 
                         $tz = new DateTimeZone('Asia/Dhaka');
                         $now = new DateTimeImmutable('now', $tz);
@@ -616,6 +623,15 @@ class PaymentSettlementService
 
                         $pdo->prepare("UPDATE users SET package_expires_at = ?, account_status='active' WHERE id=?")
                             ->execute([$newExpiry, $invoice['user_id']]);
+                        if (getenv('MKNET_TEST_MODE') === '1') {
+                            $rechargeDiag = [
+                                'in_tx' => $pdo->inTransaction(),
+                                'read_expiry' => $currentExpiry,
+                                'wrote_expiry' => $newExpiry,
+                                'days' => $days,
+                                'now_dhaka' => $now->format('Y-m-d H:i:s'),
+                            ];
+                        }
                         if (function_exists('app_log')) {
                             app_log('recharge', "User {$invoice['user_id']} recharged {$days} day(s), new expiry {$newExpiry}");
                         }
@@ -693,7 +709,7 @@ class PaymentSettlementService
             }
 
             if ($transitioned) {
-                return [
+                $ret = [
                     'status' => 'settled',
                     'transitioned' => true,
                     'message' => 'Payment settled successfully.',
@@ -701,6 +717,10 @@ class PaymentSettlementService
                     'notifications_dispatched' => $notificationsDispatched,
                     'queued_notifications' => $remainingQueued
                 ];
+                if (isset($rechargeDiag)) {
+                    $ret['_diag'] = $rechargeDiag;
+                }
+                return $ret;
             }
             if (!empty($isDuplicateCapture)) {
                 return [

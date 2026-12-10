@@ -466,8 +466,8 @@ $wc1 = $raceCResults[0]['data'] ?? [];
 $wc2 = $raceCResults[1]['data'] ?? [];
 $stC1 = $wc1['result']['status'] ?? ($wc1['error'] ?? 'unknown');
 $stC2 = $wc2['result']['status'] ?? ($wc2['error'] ?? 'unknown');
-echo "    Worker 1: PID=" . ($wc1['worker_pid'] ?? 0) . ", ConnID=" . ($wc1['connection_id'] ?? 0) . " -> Status=$stC1\n";
-echo "    Worker 2: PID=" . ($wc2['worker_pid'] ?? 0) . ", ConnID=" . ($wc2['connection_id'] ?? 0) . " -> Status=$stC2\n";
+echo "    Worker 1: PID=" . ($wc1['worker_pid'] ?? 0) . ", ConnID=" . ($wc1['connection_id'] ?? 0) . " -> Status=$stC1 diag=" . json_encode($wc1['result']['_diag'] ?? null) . "\n";
+echo "    Worker 2: PID=" . ($wc2['worker_pid'] ?? 0) . ", ConnID=" . ($wc2['connection_id'] ?? 0) . " -> Status=$stC2 diag=" . json_encode($wc2['result']['_diag'] ?? null) . "\n";
 
 $finalExpiryC = (string)$pdo->query("SELECT package_expires_at FROM users WHERE id = $subId")->fetchColumn();
 // Base date was 2026-12-01. InvC1 added 30 days (-> 2026-12-31). InvC2 added 15 days (-> 2027-01-15).
