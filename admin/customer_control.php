@@ -7,6 +7,12 @@ require_once __DIR__ . '/../includes/lib/MikrotikProvisioningService.php';
 
 $currentAdmin = AdminAuth::requireAdmin($pdo);
 $adminId = (int)($currentAdmin['id'] ?? $_SESSION['admin_id'] ?? 0);
+$adminRole = strtolower(trim((string)($currentAdmin['role'] ?? 'support')));
+
+$canWriteBilling = in_array($adminRole, ['superadmin', 'admin', 'manager'], true);
+$canResetPassword = in_array($adminRole, ['superadmin', 'admin'], true);
+$canMikrotikOps = in_array($adminRole, ['superadmin', 'admin', 'manager'], true);
+$canTicketOps = in_array($adminRole, ['superadmin', 'admin', 'manager', 'support'], true);
 
 $userId = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 if (!$userId && isset($_POST['user_id'])) {
@@ -16,12 +22,12 @@ if (!$userId && isset($_POST['user_id'])) {
 $message = '';
 $error = '';
 
-// Quick audit helper
-$auditAction = static function (PDO $pdo, int $adminId, int $targetUserId, string $action, string $details): void {
-    try {
-        $pdo->prepare("INSERT INTO admin_audit_logs (admin_id, action, target_type, target_id, details, ip_address, created_at) VALUES (?, ?, 'users', ?, ?, ?, NOW())")
-            ->execute([$adminId, $action, (string)$targetUserId, $details, $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1']);
-    } catch (Throwable $e) {}
+/**
+ * Atomic audit log writer: throws on failure so sensitive mutations roll back cleanly.
+ */
+$writeAuditOrFail = static function (PDO $pdo, int $adminId, int $targetUserId, string $action, string $details): void {
+    $st = $pdo->prepare("INSERT INTO admin_audit_logs (admin_id, action, target_type, target_id, details, ip_address, created_at) VALUES (?, ?, 'users', ?, ?, ?, NOW())");
+    $st->execute([$adminId, $action, (string)$targetUserId, $details, $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1']);
 };
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $userId) {
@@ -29,102 +35,199 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $userId) {
         $error = 'Security check failed (CSRF). Please refresh and try again.';
     } else {
         $action = trim((string)($_POST['action'] ?? ''));
+        $reason = trim((string)($_POST['reason'] ?? ''));
 
         if ($action === 'set_status') {
-            $newStatus = trim((string)($_POST['account_status'] ?? 'active'));
-            if (!in_array($newStatus, ['active', 'paused', 'suspended'], true)) {
-                $error = 'Invalid account status.';
+            if (!$canWriteBilling) {
+                http_response_code(403);
+                $error = 'Forbidden: your role cannot suspend or change subscriber status.';
             } else {
-                $pdo->prepare("UPDATE users SET account_status = ? WHERE id = ?")->execute([$newStatus, $userId]);
-                $auditAction($pdo, $adminId, $userId, 'customer_control_status', "Set account_status={$newStatus}");
-                $message = "Customer account status updated to {$newStatus}.";
+                $newStatus = trim((string)($_POST['account_status'] ?? 'active'));
+                if (!in_array($newStatus, ['active', 'paused', 'suspended'], true)) {
+                    $error = 'Invalid account status.';
+                } else {
+                    try {
+                        $pdo->beginTransaction();
+                        $stBefore = $pdo->prepare("SELECT account_status FROM users WHERE id = ? FOR UPDATE");
+                        $stBefore->execute([$userId]);
+                        $before = $stBefore->fetchColumn();
+                        if ($before === false) {
+                            throw new RuntimeException('Subscriber not found.');
+                        }
+                        $pdo->prepare("UPDATE users SET account_status = ? WHERE id = ?")->execute([$newStatus, $userId]);
+                        $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_status', "Status {$before} -> {$newStatus}" . ($reason !== '' ? " | Reason: {$reason}" : ''));
+                        $pdo->commit();
+                        $message = "Customer account status updated to {$newStatus}.";
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        $error = 'Could not update status (transaction rolled back): ' . $e->getMessage();
+                    }
+                }
             }
         } elseif ($action === 'extend_expiry') {
-            $days = (int)($_POST['extend_days'] ?? 0);
-            if ($days < 1 || $days > 365) {
-                $error = 'Extension days must be between 1 and 365.';
+            if (!$canWriteBilling) {
+                http_response_code(403);
+                $error = 'Forbidden: your role cannot extend subscription expiry.';
             } else {
-                $stmt = $pdo->prepare("SELECT package_expires_at FROM users WHERE id = ? LIMIT 1");
-                $stmt->execute([$userId]);
-                $currExp = (string)($stmt->fetchColumn() ?: '');
-                $baseTs = ($currExp !== '' && strtotime($currExp) !== false && strtotime($currExp) > time())
-                    ? strtotime($currExp)
-                    : time();
-                $newExp = date('Y-m-d H:i:s', strtotime("+{$days} days", $baseTs));
-                $pdo->prepare("UPDATE users SET package_expires_at = ?, account_status = 'active' WHERE id = ?")
-                    ->execute([$newExp, $userId]);
-                $auditAction($pdo, $adminId, $userId, 'customer_control_extend', "Extended expiry by {$days} days to {$newExp}");
-                $message = "Subscription extended by {$days} day(s) until {$newExp}.";
+                $days = (int)($_POST['extend_days'] ?? 0);
+                if ($days < 1 || $days > 365) {
+                    $error = 'Extension days must be between 1 and 365.';
+                } else {
+                    try {
+                        $pdo->beginTransaction();
+                        $stmt = $pdo->prepare("SELECT package_expires_at FROM users WHERE id = ? FOR UPDATE");
+                        $stmt->execute([$userId]);
+                        $currExp = $stmt->fetchColumn();
+                        if ($currExp === false) {
+                            throw new RuntimeException('Subscriber not found.');
+                        }
+                        $currStr = (string)($currExp ?: '');
+                        $baseTs = ($currStr !== '' && strtotime($currStr) !== false && strtotime($currStr) > time())
+                            ? strtotime($currStr)
+                            : time();
+                        $newExp = date('Y-m-d', strtotime("+{$days} days", $baseTs));
+                        $pdo->prepare("UPDATE users SET package_expires_at = ?, account_status = 'active' WHERE id = ?")
+                            ->execute([$newExp, $userId]);
+                        $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_extend', "Extended expiry {$currStr} -> {$newExp} (+{$days}d)" . ($reason !== '' ? " | Reason: {$reason}" : ''));
+                        $pdo->commit();
+                        $message = "Subscription extended by {$days} day(s) until {$newExp}.";
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        $error = 'Could not extend expiry (transaction rolled back): ' . $e->getMessage();
+                    }
+                }
             }
         } elseif ($action === 'update_package_speed') {
-            $pkgId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
-            $speedMbps = (int)($_POST['package_speed_mbps'] ?? 0);
-            if ($speedMbps < 1 || $speedMbps > 10000) {
-                $error = 'Speed (Mbps) must be between 1 and 10000.';
+            if (!$canWriteBilling) {
+                http_response_code(403);
+                $error = 'Forbidden: your role cannot modify package or speed.';
             } else {
-                $pdo->prepare("UPDATE users SET package_id = ?, package_speed_mbps = ? WHERE id = ?")
-                    ->execute([$pkgId, $speedMbps, $userId]);
-                $auditAction($pdo, $adminId, $userId, 'customer_control_package', "Updated package_id=" . ($pkgId ?? 'null') . ", speed={$speedMbps}Mbps");
-                $message = "Subscriber speed/package updated to {$speedMbps} Mbps.";
+                $pkgId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT) ?: null;
+                $speedMbps = (int)($_POST['package_speed_mbps'] ?? 0);
+                if ($speedMbps < 1 || $speedMbps > 10000) {
+                    $error = 'Speed (Mbps) must be between 1 and 10000.';
+                } else {
+                    try {
+                        $pdo->beginTransaction();
+                        $stBefore = $pdo->prepare("SELECT package_id, package_speed_mbps FROM users WHERE id = ? FOR UPDATE");
+                        $stBefore->execute([$userId]);
+                        $before = $stBefore->fetch(PDO::FETCH_ASSOC);
+                        if (!$before) {
+                            throw new RuntimeException('Subscriber not found.');
+                        }
+                        $pdo->prepare("UPDATE users SET package_id = ?, package_speed_mbps = ? WHERE id = ?")
+                            ->execute([$pkgId, $speedMbps, $userId]);
+                        $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_package', "pkg {$before['package_id']}->" . ($pkgId ?? 'null') . ", speed {$before['package_speed_mbps']}->{$speedMbps}Mbps");
+                        $pdo->commit();
+                        $message = "Subscriber speed/package updated to {$speedMbps} Mbps.";
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        $error = 'Package update rolled back: ' . $e->getMessage();
+                    }
+                }
             }
         } elseif ($action === 'unlock_account') {
-            $pdo->prepare("UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?")->execute([$userId]);
-            $auditAction($pdo, $adminId, $userId, 'customer_control_unlock', 'Cleared failed login attempts and lockout');
-            $message = 'Customer login lockout cleared.';
-        } elseif ($action === 'reset_password') {
-            $newPass = (string)($_POST['new_password'] ?? '');
-            $pwErrs = validate_password_strength($newPass);
-            if (!empty($pwErrs)) {
-                $error = $pwErrs[0];
+            if (!$canTicketOps) {
+                http_response_code(403);
+                $error = 'Forbidden: insufficient role permissions.';
             } else {
-                $hash = mknet_password_hash($newPass);
-                $pdo->prepare("UPDATE users SET password = ?, password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?")
-                    ->execute([$hash, $hash, $userId]);
-                $auditAction($pdo, $adminId, $userId, 'customer_control_password_reset', 'Admin reset customer password & cleared lockout');
-                $message = 'Customer password reset successfully.';
+                try {
+                    $pdo->beginTransaction();
+                    $pdo->prepare("UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?")->execute([$userId]);
+                    $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_unlock', 'Cleared failed login attempts and lockout');
+                    $pdo->commit();
+                    $message = 'Customer login lockout cleared.';
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $error = 'Unlock failed (rolled back): ' . $e->getMessage();
+                }
+            }
+        } elseif ($action === 'reset_password') {
+            if (!$canResetPassword) {
+                http_response_code(403);
+                $error = 'Forbidden: only admin or superadmin can reset customer passwords.';
+            } else {
+                $newPass = (string)($_POST['new_password'] ?? '');
+                $pwErrs = validate_password_strength($newPass);
+                if (!empty($pwErrs)) {
+                    $error = $pwErrs[0];
+                } else {
+                    try {
+                        $hash = mknet_password_hash($newPass);
+                        $pdo->beginTransaction();
+                        $pdo->prepare("UPDATE users SET password = ?, password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?")
+                            ->execute([$hash, $hash, $userId]);
+                        $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_password_reset', 'Admin reset customer password & invalidated prior auth_hash_sig sessions');
+                        $pdo->commit();
+                        $message = 'Customer password reset successfully. Active customer sessions will be invalidated on next request.';
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        $error = 'Password reset failed (rolled back): ' . $e->getMessage();
+                    }
+                }
             }
         } elseif ($action === 'resolve_ticket') {
-            $ticketId = filter_var($_POST['ticket_id'] ?? null, FILTER_VALIDATE_INT);
-            $replyNote = trim((string)($_POST['admin_reply'] ?? ''));
-            $newTixStatus = trim((string)($_POST['ticket_status'] ?? 'resolved'));
-            if (!$ticketId || !in_array($newTixStatus, ['in_progress', 'resolved', 'closed'], true)) {
-                $error = 'Invalid ticket update request.';
+            if (!$canTicketOps) {
+                http_response_code(403);
+                $error = 'Forbidden: insufficient role permissions.';
             } else {
-                if ($replyNote !== '') {
+                $ticketId = filter_var($_POST['ticket_id'] ?? null, FILTER_VALIDATE_INT);
+                $replyNote = trim((string)($_POST['admin_reply'] ?? ''));
+                $newTixStatus = trim((string)($_POST['ticket_status'] ?? 'resolved'));
+                if (!$ticketId || !in_array($newTixStatus, ['in_progress', 'resolved', 'closed'], true)) {
+                    $error = 'Invalid ticket update request.';
+                } else {
                     try {
-                        $pdo->prepare("INSERT INTO ticket_replies (ticket_id, user_id, is_admin, message, created_at) VALUES (?, ?, 1, ?, NOW())")
-                            ->execute([$ticketId, $userId, $replyNote]);
-                    } catch (Throwable $e) {}
+                        $pdo->beginTransaction();
+                        $ownChk = $pdo->prepare("SELECT id FROM tickets WHERE id = ? AND user_id = ? FOR UPDATE");
+                        $ownChk->execute([$ticketId, $userId]);
+                        if (!$ownChk->fetch()) {
+                            throw new RuntimeException('Ticket not found for this customer.');
+                        }
+                        if ($replyNote !== '') {
+                            $pdo->prepare("INSERT INTO ticket_replies (ticket_id, user_id, is_admin, message, created_at) VALUES (?, ?, 1, ?, NOW())")
+                                ->execute([$ticketId, $userId, $replyNote]);
+                        }
+                        $pdo->prepare("UPDATE tickets SET status = ? WHERE id = ? AND user_id = ?")->execute([$newTixStatus, $ticketId, $userId]);
+                        $writeAuditOrFail($pdo, $adminId, $userId, 'customer_control_ticket', "Ticket #{$ticketId} set to {$newTixStatus}");
+                        $pdo->commit();
+                        $message = "Ticket #{$ticketId} updated to {$newTixStatus}.";
+                    } catch (Throwable $e) {
+                        if ($pdo->inTransaction()) $pdo->rollBack();
+                        $error = 'Ticket update rolled back: ' . $e->getMessage();
+                    }
                 }
-                $pdo->prepare("UPDATE tickets SET status = ? WHERE id = ? AND user_id = ?")->execute([$newTixStatus, $ticketId, $userId]);
-                $auditAction($pdo, $adminId, $userId, 'customer_control_ticket', "Ticket #{$ticketId} set to {$newTixStatus}");
-                $message = "Ticket #{$ticketId} updated to {$newTixStatus}.";
             }
         } elseif ($action === 'enqueue_mikrotik') {
-            $mkAction = trim((string)($_POST['mikrotik_action'] ?? 'sync_usage'));
-            $uRow = $pdo->prepare("SELECT customer_id, package_speed_mbps FROM users WHERE id = ? LIMIT 1");
-            $uRow->execute([$userId]);
-            $uInfo = $uRow->fetch(PDO::FETCH_ASSOC);
-            if ($uInfo) {
-                try {
-                    $mk = new MikrotikProvisioningService($pdo);
-                    $res = $mk->enqueueAction(
-                        (string)($uInfo['customer_id'] ?: ('MK-' . $userId)),
-                        $userId,
-                        $mkAction,
-                        ['speed_mbps' => (int)($uInfo['package_speed_mbps'] ?? 0), 'triggered_by_admin' => $adminId],
-                        'adm_' . $userId . '_' . $mkAction . '_' . bin2hex(random_bytes(4))
-                    );
-                    $message = "MikroTik action '{$mkAction}' enqueued (Queue ID: " . ($res['queue_id'] ?? 'N/A') . ").";
-                } catch (Throwable $e) {
-                    $error = 'MikroTik enqueue error: ' . $e->getMessage();
+            if (!$canMikrotikOps) {
+                http_response_code(403);
+                $error = 'Forbidden: your role cannot enqueue MikroTik network operations.';
+            } else {
+                $mkAction = trim((string)($_POST['mikrotik_action'] ?? 'sync_usage'));
+                $uRow = $pdo->prepare("SELECT customer_id, username, package_speed_mbps FROM users WHERE id = ? LIMIT 1");
+                $uRow->execute([$userId]);
+                $uInfo = $uRow->fetch(PDO::FETCH_ASSOC);
+                if ($uInfo) {
+                    try {
+                        $mkUsername = trim((string)($uInfo['customer_id'] ?: $uInfo['username'] ?: ('MK-' . $userId)));
+                        $mk = new MikrotikProvisioningService($pdo);
+                        $res = $mk->enqueueAction(
+                            $mkUsername,
+                            $userId,
+                            $mkAction,
+                            ['username' => $mkUsername, 'speed_mbps' => (int)($uInfo['package_speed_mbps'] ?? 20), 'triggered_by_admin' => $adminId],
+                            'adm_' . $userId . '_' . $mkAction . '_' . bin2hex(random_bytes(4))
+                        );
+                        $message = "MikroTik action '{$mkAction}' enqueued (Queue ID: " . ($res['queue_id'] ?? 'N/A') . ").";
+                    } catch (Throwable $e) {
+                        $error = 'MikroTik enqueue error: ' . $e->getMessage();
+                    }
                 }
             }
         }
     }
 }
 
-// Fetch user directory for quick switching
 $userSearch = trim((string)($_GET['q'] ?? ''));
 $directory = [];
 try {
@@ -145,6 +248,9 @@ $tickets = [];
 $equipment = [];
 $usageRows = [];
 $mkQueue = [];
+$ponLink = null;
+$hotspotRow = null;
+$queryWarnings = [];
 
 if ($userId) {
     $st = $pdo->prepare("SELECT u.*, p.name AS pkg_name, p.price_bdt AS pkg_price FROM users u LEFT JOIN packages p ON u.package_id = p.id WHERE u.id = ? LIMIT 1");
@@ -152,31 +258,41 @@ if ($userId) {
     $customer = $st->fetch(PDO::FETCH_ASSOC) ?: null;
 
     if ($customer) {
-        try { $packages = $pdo->query("SELECT id, name, speed_mbps, price_bdt FROM packages ORDER BY price_bdt ASC")->fetchAll(PDO::FETCH_ASSOC) ?: []; } catch (Throwable $e) {}
+        try { $packages = $pdo->query("SELECT id, name, speed_mbps, price_bdt FROM packages ORDER BY price_bdt ASC")->fetchAll(PDO::FETCH_ASSOC) ?: []; } catch (Throwable $e) { $queryWarnings[] = 'packages'; }
         try {
-            $s = $pdo->prepare("SELECT id, invoice_number, amount_bdt, status, created_at, paid_at FROM invoices WHERE user_id = ? ORDER BY id DESC LIMIT 10");
+            $s = $pdo->prepare("SELECT id, amount, status, payment_method, created_at FROM invoices WHERE user_id = ? ORDER BY id DESC LIMIT 10");
             $s->execute([$userId]);
             $invoices = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) { $queryWarnings[] = 'invoices'; }
         try {
             $s = $pdo->prepare("SELECT id, subject, status, priority, created_at FROM tickets WHERE user_id = ? ORDER BY id DESC LIMIT 10");
             $s->execute([$userId]);
             $tickets = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) { $queryWarnings[] = 'tickets'; }
         try {
             $s = $pdo->prepare("SELECT id, equipment_type, brand_model, serial_number, mac_address, status FROM equipment_inventory WHERE assigned_user_id = ? ORDER BY id DESC");
             $s->execute([$userId]);
             $equipment = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) { $queryWarnings[] = 'equipment_inventory'; }
         try {
-            $s = $pdo->prepare("SELECT download_mb, upload_mb, recorded_at FROM usage_history WHERE user_id = ? ORDER BY recorded_at DESC LIMIT 7");
+            $s = $pdo->prepare("SELECT `date`, download_gb, upload_gb, min_speed_mbps, max_speed_mbps FROM usage_history WHERE user_id = ? ORDER BY `date` DESC LIMIT 7");
             $s->execute([$userId]);
             $usageRows = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        } catch (Throwable $e) {}
+        } catch (Throwable $e) { $queryWarnings[] = 'usage_history'; }
         try {
-            $s = $pdo->prepare("SELECT id, action, status, attempts, last_error, created_at FROM provisioning_queue WHERE user_id = ? ORDER BY id DESC LIMIT 8");
+            $s = $pdo->prepare("SELECT id, service_type, action, status, attempts, last_error, created_at FROM provisioning_queue WHERE user_id = ? ORDER BY id DESC LIMIT 8");
             $s->execute([$userId]);
             $mkQueue = $s->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) { $queryWarnings[] = 'provisioning_queue'; }
+        try {
+            $s = $pdo->prepare("SELECT l.pon_port, l.rx_power_dbm, l.link_status, l.updated_at, o.name AS olt_name FROM olt_pon_links l LEFT JOIN olt_devices o ON l.olt_id = o.id WHERE l.user_id = ? ORDER BY l.id DESC LIMIT 1");
+            $s->execute([$userId]);
+            $ponLink = $s->fetch(PDO::FETCH_ASSOC) ?: null;
+        } catch (Throwable $e) {}
+        try {
+            $s = $pdo->prepare("SELECT hotspot_username, hotspot_profile, status FROM hotspot_users WHERE user_id = ? LIMIT 1");
+            $s->execute([$userId]);
+            $hotspotRow = $s->fetch(PDO::FETCH_ASSOC) ?: null;
         } catch (Throwable $e) {}
     }
 }
@@ -187,7 +303,7 @@ include __DIR__ . '/header.php';
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
     <div>
       <h2 style="margin:0;">🎛️ 360° Customer Dashboard Control & Issue Solver</h2>
-      <p style="margin:4px 0 0;color:#94a3b8;font-size:0.9rem;">Inspect subscriber profile, live billing/usage/ONU/tickets, and resolve issues directly.</p>
+      <p style="margin:4px 0 0;color:#94a3b8;font-size:0.9rem;">Role: <strong><?= h(strtoupper($adminRole)) ?></strong> · Atomic audited actions on canonical schema.</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <a href="manage_users.php" class="btn small">All Customers</a>
@@ -195,14 +311,10 @@ include __DIR__ . '/header.php';
     </div>
   </div>
 
-  <?php if ($message !== ''): ?>
-    <div class="card" style="border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.12);color:#6ee7b7;margin-bottom:16px;"><?= h($message) ?></div>
-  <?php endif; ?>
-  <?php if ($error !== ''): ?>
-    <div class="card" style="border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.12);color:#fca5a5;margin-bottom:16px;"><?= h($error) ?></div>
-  <?php endif; ?>
+  <?php if ($message !== ''): ?><div class="card" style="border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.12);color:#6ee7b7;margin-bottom:16px;"><?= h($message) ?></div><?php endif; ?>
+  <?php if ($error !== ''): ?><div class="card" style="border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.12);color:#fca5a5;margin-bottom:16px;"><?= h($error) ?></div><?php endif; ?>
+  <?php if (!empty($queryWarnings)): ?><div class="card" style="border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.12);color:#fde68a;margin-bottom:16px;">Some tables were unavailable: <?= h(implode(', ', $queryWarnings)) ?></div><?php endif; ?>
 
-  <!-- Quick Customer Picker -->
   <div class="card" style="margin-bottom:18px;">
     <form method="get" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
       <input type="text" name="q" value="<?= h($userSearch) ?>" placeholder="Search subscriber by name, email, or Customer ID" style="flex:1;min-width:220px;">
@@ -228,12 +340,12 @@ include __DIR__ . '/header.php';
 
   <?php if ($customer): ?>
     <?php $custName = (string)($customer['full_name'] ?: $customer['name'] ?: $customer['email']); ?>
-    <!-- Profile & Live Status Header -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:18px;">
       <div class="card" style="margin:0;">
-        <div style="color:#94a3b8;font-size:0.78rem;text-transform:uppercase;">Subscriber</div>
+        <div style="color:#94a3b8;font-size:0.78rem;text-transform:uppercase;">Subscriber & PPPoE</div>
         <div style="font-size:1.15rem;font-weight:800;margin:4px 0;"><?= h($custName) ?></div>
-        <div style="font-size:0.84rem;color:#38bdf8;"><?= h((string)($customer['customer_id'] ?: '#MK-' . $customer['id'])) ?> · <?= h((string)$customer['email']) ?></div>
+        <div style="font-size:0.84rem;color:#38bdf8;">PPPoE: <?= h((string)($customer['customer_id'] ?: $customer['username'] ?: '#MK-' . $customer['id'])) ?> · <?= h((string)$customer['email']) ?></div>
+        <div style="font-size:0.78rem;color:#94a3b8;margin-top:2px;">Hotspot DB: <?= $hotspotRow ? h((string)$hotspotRow['hotspot_username'] . ' (' . $hotspotRow['status'] . ')') : 'Not created' ?></div>
       </div>
       <div class="card" style="margin:0;">
         <div style="color:#94a3b8;font-size:0.78rem;text-transform:uppercase;">Plan & Expiry</div>
@@ -247,9 +359,8 @@ include __DIR__ . '/header.php';
       </div>
     </div>
 
-    <!-- Direct Control Actions Grid -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-bottom:18px;">
-      <!-- 1. Status & Expiry -->
+      <?php if ($canWriteBilling): ?>
       <div class="card" style="margin:0;">
         <h4 style="margin-top:0;">⚡ Account Status & Expiry Control</h4>
         <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
@@ -268,11 +379,11 @@ include __DIR__ . '/header.php';
           <input type="hidden" name="user_id" value="<?= (int)$customer['id'] ?>">
           <input type="hidden" name="action" value="extend_expiry">
           <input type="number" name="extend_days" value="30" min="1" max="365" style="width:90px;">
+          <input type="text" name="reason" placeholder="Reason (audit)" style="flex:1;min-width:110px;">
           <button type="submit">+ Extend Days</button>
         </form>
       </div>
 
-      <!-- 2. Package & Speed -->
       <div class="card" style="margin:0;">
         <h4 style="margin-top:0;">🚀 Package & Speed Override</h4>
         <form method="post" style="display:grid;gap:8px;">
@@ -291,8 +402,8 @@ include __DIR__ . '/header.php';
           <button type="submit">Update Package / Speed</button>
         </form>
       </div>
+      <?php endif; ?>
 
-      <!-- 3. Security & MikroTik -->
       <div class="card" style="margin:0;">
         <h4 style="margin-top:0;">🔐 Login Recovery & MikroTik Queue</h4>
         <form method="post" style="margin-bottom:10px;">
@@ -301,6 +412,7 @@ include __DIR__ . '/header.php';
           <input type="hidden" name="action" value="unlock_account">
           <button type="submit" class="btn small">Clear Login Lockout</button>
         </form>
+        <?php if ($canResetPassword): ?>
         <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
           <?= csrf_field() ?>
           <input type="hidden" name="user_id" value="<?= (int)$customer['id'] ?>">
@@ -308,6 +420,8 @@ include __DIR__ . '/header.php';
           <input type="password" name="new_password" minlength="15" maxlength="128" placeholder="New password (min 15 chars)" style="flex:1;">
           <button type="submit">Reset Password</button>
         </form>
+        <?php endif; ?>
+        <?php if ($canMikrotikOps): ?>
         <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;">
           <?= csrf_field() ?>
           <input type="hidden" name="user_id" value="<?= (int)$customer['id'] ?>">
@@ -321,10 +435,10 @@ include __DIR__ . '/header.php';
           </select>
           <button type="submit">Enqueue MikroTik</button>
         </form>
+        <?php endif; ?>
       </div>
     </div>
 
-    <!-- Support Tickets & Direct Resolution -->
     <div class="card" style="margin-bottom:18px;">
       <h3 style="margin-top:0;">🎧 Support Tickets & Direct Resolution</h3>
       <?php if (empty($tickets)): ?>
@@ -359,7 +473,6 @@ include __DIR__ . '/header.php';
       <?php endif; ?>
     </div>
 
-    <!-- Invoices, Equipment, Usage & Provisioning Queue -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;">
       <div class="card" style="margin:0;">
         <h4 style="margin-top:0;">💳 Recent Invoices</h4>
@@ -368,8 +481,8 @@ include __DIR__ . '/header.php';
           <?php if (empty($invoices)): ?><tr><td colspan="4">No invoices.</td></tr><?php endif; ?>
           <?php foreach ($invoices as $inv): ?>
             <tr>
-              <td><?= h((string)($inv['invoice_number'] ?: '#' . $inv['id'])) ?></td>
-              <td>BDT <?= number_format((float)$inv['amount_bdt'], 0) ?></td>
+              <td>#<?= (int)$inv['id'] ?></td>
+              <td>BDT <?= number_format((float)$inv['amount'], 0) ?></td>
               <td><?= h((string)$inv['status']) ?></td>
               <td><?= h((string)$inv['created_at']) ?></td>
             </tr>
@@ -378,21 +491,24 @@ include __DIR__ . '/header.php';
       </div>
 
       <div class="card" style="margin:0;">
-        <h4 style="margin-top:0;">📡 Assigned ONU / Router & Usage</h4>
+        <h4 style="margin-top:0;">📡 Assigned ONU / Router, Optical & Usage</h4>
         <p style="font-size:0.86rem;color:#cbd5e1;margin-top:0;">
           <?php if (empty($equipment)): ?>
             No ONU/Router assigned. <a href="manage_equipment.php" style="color:#38bdf8;">Assign from Inventory →</a>
           <?php else: ?>
             <?php foreach ($equipment as $eq): ?>
-              <strong><?= h(strtoupper((string)$eq['equipment_type'])) ?>:</strong> <?= h((string)$eq['brand_model']) ?> (S/N: <?= h((string)$eq['serial_number']) ?> · <?= h((string)$eq['status']) ?>)<br>
+              <strong><?= h(strtoupper((string)$eq['equipment_type'])) ?>:</strong> <?= h((string)$eq['brand_model']) ?> (S/N: <?= h((string)$eq['serial_number']) ?> · MAC: <?= h((string)($eq['mac_address'] ?: 'N/A')) ?> · <?= h((string)$eq['status']) ?>)<br>
             <?php endforeach; ?>
+          <?php endif; ?>
+          <?php if ($ponLink): ?>
+            <strong>OLT/PON (Manual Entry):</strong> <?= h((string)($ponLink['olt_name'] ?: 'OLT')) ?> / <?= h((string)$ponLink['pon_port']) ?> · RX: <?= $ponLink['rx_power_dbm'] !== null ? h((string)$ponLink['rx_power_dbm']) . ' dBm' : 'N/A' ?> (<?= h((string)$ponLink['link_status']) ?>)
           <?php endif; ?>
         </p>
         <table>
-          <tr><th>Recorded</th><th>Down (MB)</th><th>Up (MB)</th></tr>
-          <?php if (empty($usageRows)): ?><tr><td colspan="3">No recent usage logs.</td></tr><?php endif; ?>
+          <tr><th>Date</th><th>Down (GB)</th><th>Up (GB)</th></tr>
+          <?php if (empty($usageRows)): ?><tr><td colspan="3">No usage collector records.</td></tr><?php endif; ?>
           <?php foreach ($usageRows as $ur): ?>
-            <tr><td><?= h((string)$ur['recorded_at']) ?></td><td><?= (int)$ur['download_mb'] ?></td><td><?= (int)$ur['upload_mb'] ?></td></tr>
+            <tr><td><?= h((string)$ur['date']) ?></td><td><?= number_format((float)$ur['download_gb'], 2) ?></td><td><?= number_format((float)$ur['upload_gb'], 2) ?></td></tr>
           <?php endforeach; ?>
         </table>
       </div>

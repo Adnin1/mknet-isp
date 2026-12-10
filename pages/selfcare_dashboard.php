@@ -264,14 +264,14 @@ try {
 
 $paymentLedger = [];
 try {
-    $plStmt = $pdo->prepare("SELECT gateway, gateway_tx_id, amount_bdt, status, created_at FROM payment_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 6");
+    $plStmt = $pdo->prepare("SELECT gateway, trx_id, amount, status, created_at FROM payment_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 6");
     $plStmt->execute([$userId]);
     $paymentLedger = $plStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $ePl) {}
 
 $outboxAlerts = [];
 try {
-    $obStmt = $pdo->prepare("SELECT event_type, channel, delivery_status, created_at, delivered_at FROM payment_notification_outbox WHERE user_id = ? ORDER BY id DESC LIMIT 6");
+    $obStmt = $pdo->prepare("SELECT event_type, delivery_channel, delivery_status, created_at, delivered_at FROM payment_notification_outbox WHERE user_id = ? ORDER BY id DESC LIMIT 6");
     $obStmt->execute([$userId]);
     $outboxAlerts = $obStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $eOb) {}
@@ -1034,28 +1034,28 @@ include __DIR__ . '/../includes/header.php';
                     <div style="color:#64748b;font-size:0.74rem;">MTU 1492 · <?= (int)($package['speed_mbps'] ?? $user['package_speed_mbps'] ?? 20) ?> Mbps Profile</div>
                 </div>
                 <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
-                    <div style="color:#94a3b8;font-size:0.76rem;">Active Session / Sync</div>
-                    <div style="font-weight:700;color:#34d399;margin-top:2px;">
-                        <?= $accountStatus === 'active' ? 'Session Ready' : 'Paused / Hold' ?>
+                    <div style="color:#94a3b8;font-size:0.76rem;">Active RouterOS Session</div>
+                    <div style="font-weight:700;color:#fbbf24;margin-top:2px;">
+                        Not Connected
                     </div>
                     <div style="color:#64748b;font-size:0.74rem;">
-                        <?= $latestProvisioning ? ('Last sync: ' . h((string)$latestProvisioning['action']) . ' (' . h((string)$latestProvisioning['status']) . ')') : 'RouterOS Queue Idle' ?>
+                        <?= $latestProvisioning ? ('Queue: ' . h((string)$latestProvisioning['action']) . ' (' . h((string)$latestProvisioning['status']) . ')') : 'No live RouterOS session probe' ?>
                     </div>
                 </div>
                 <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
-                    <div style="color:#94a3b8;font-size:0.76rem;">Paired Hotspot Account</div>
+                    <div style="color:#94a3b8;font-size:0.76rem;">Paired Hotspot DB Record</div>
                     <div style="font-weight:700;color:#38bdf8;margin-top:2px;">
                         <?= $pairedHotspot ? h((string)$pairedHotspot['hotspot_username']) : h($customerId) ?>
                     </div>
                     <div style="color:#64748b;font-size:0.74rem;">
-                        <?= $pairedHotspot ? (h((string)$pairedHotspot['hotspot_profile']) . ' · ' . h((string)$pairedHotspot['status'])) : 'Auto-linked with PPPoE' ?>
+                        <?= $pairedHotspot ? (h((string)$pairedHotspot['hotspot_profile']) . ' · DB: ' . h((string)$pairedHotspot['status'])) : 'Pending provisioning' ?>
                     </div>
                 </div>
                 <div style="background:rgba(15,23,42,0.6);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);">
-                    <div style="color:#94a3b8;font-size:0.76rem;">Live Ping & Latency Test</div>
+                    <div style="color:#94a3b8;font-size:0.76rem;">Website Reachability / HTTP Latency</div>
                     <div id="scPingResult" style="font-weight:700;color:#facc15;margin-top:2px;">Ready</div>
                     <button type="button" id="scRunPingBtn" class="sc-btn sc-btn-outline" style="padding:4px 10px;font-size:0.76rem;margin-top:6px;">
-                        <i class="fa-solid fa-wave-square"></i> Run Ping Test
+                        <i class="fa-solid fa-wave-square"></i> Check HTTP Latency
                     </button>
                 </div>
             </div>
@@ -1116,8 +1116,8 @@ include __DIR__ . '/../includes/header.php';
                         <?php foreach ($paymentLedger as $pl): ?>
                             <tr>
                                 <td><?= h(strtoupper((string)$pl['gateway'])) ?></td>
-                                <td style="font-family:monospace;font-size:0.78rem;"><?= h((string)$pl['gateway_tx_id']) ?></td>
-                                <td>BDT <?= number_format((float)$pl['amount_bdt'], 0) ?></td>
+                                <td style="font-family:monospace;font-size:0.78rem;"><?= h((string)($pl['trx_id'] ?: '—')) ?></td>
+                                <td>BDT <?= number_format((float)$pl['amount'], 0) ?></td>
                                 <td><?= h(strtoupper((string)$pl['status'])) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -1129,19 +1129,19 @@ include __DIR__ . '/../includes/header.php';
         <div class="sc-card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
                 <h3 style="margin:0;font-size:1.15rem;font-weight:700;color:#f472b6;">
-                    <i class="fa-solid fa-bell"></i> SMS, Renewal & Voice Alerts
+                    <i class="fa-solid fa-bell"></i> In-App Outbox &amp; Browser Voice Reminder
                 </h3>
                 <button type="button" id="scPlayVoiceAlertBtn" class="sc-btn sc-btn-outline" style="padding:5px 10px;font-size:0.76rem;">
-                    <i class="fa-solid fa-volume-high"></i> Play Voice Status
+                    <i class="fa-solid fa-volume-high"></i> Play Voice Reminder in Browser
                 </button>
             </div>
             <?php if (empty($outboxAlerts) && empty($notifications)): ?>
-                <p style="color:#94a3b8;font-size:0.86rem;margin:0;">No SMS or renewal alerts queued yet.</p>
+                <p style="color:#94a3b8;font-size:0.86rem;margin:0;">No in-app notifications queued yet. External SMS gateway requires provider credentials.</p>
             <?php else: ?>
                 <div style="display:grid;gap:8px;font-size:0.84rem;">
                     <?php foreach ($outboxAlerts as $oa): ?>
                         <div style="padding:10px;border-radius:8px;background:rgba(15,23,42,0.6);border:1px solid rgba(255,255,255,0.06);">
-                            <strong><?= h(strtoupper((string)$oa['event_type'])) ?></strong> (<?= h((string)$oa['channel']) ?>)
+                            <strong><?= h(strtoupper((string)$oa['event_type'])) ?></strong> (<?= h((string)$oa['delivery_channel']) ?>)
                             <span style="float:right;color:#34d399;"><?= h(strtoupper((string)$oa['delivery_status'])) ?></span>
                             <div style="color:#64748b;font-size:0.75rem;margin-top:2px;"><?= h((string)$oa['created_at']) ?></div>
                         </div>
@@ -1278,6 +1278,17 @@ document.addEventListener('DOMContentLoaded', function() {
         msg.rate = 1.0;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(msg);
+    }
+    const expModal = document.getElementById('scExpiryPopupModal');
+    if (expModal) {
+        if (sessionStorage.getItem('mknet_expiry_dismissed') === '1') {
+            expModal.style.display = 'none';
+        }
+        expModal.querySelectorAll('button').forEach((btn) => {
+            if (btn.textContent.includes('Dismiss') || btn.textContent.trim() === '×') {
+                btn.addEventListener('click', () => sessionStorage.setItem('mknet_expiry_dismissed', '1'));
+            }
+        });
     }
     const vBtn1 = document.getElementById('scPlayVoiceAlertBtn');
     const vBtn2 = document.getElementById('scModalVoiceBtn');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 require_once __DIR__ . '/../includes/lib/MikrotikProvisioningService.php';
+require_once __DIR__ . '/../includes/lib/OltAdapter.php';
 
 $currentAdmin = AdminAuth::requireAdmin($pdo);
 $adminId = (int)($currentAdmin['id'] ?? $_SESSION['admin_id'] ?? 0);
@@ -11,9 +12,15 @@ $adminId = (int)($currentAdmin['id'] ?? $_SESSION['admin_id'] ?? 0);
 $message = '';
 $error = '';
 
-$mkHost = (string)(getenv('MIKROTIK_HOST') ?: '');
-$mkMock = (getenv('MIKROTIK_MOCK') === 'true');
-$mkModeLabel = $mkHost !== '' ? "RouterOS REST Configured ({$mkHost})" : ($mkMock ? 'Simulation / Queue Mode' : 'Queue-Only (No live RouterOS host configured)');
+$mkSvc = new MikrotikProvisioningService($pdo);
+$mkProbe = $mkSvc->probeStatus();
+$mkModeLabel = match ($mkProbe['state'] ?? 'not_configured') {
+    'reachable_ok' => 'Live RouterOS Connected (' . ($mkProbe['board_name'] ?? 'RouterOS') . ')',
+    'mock_mode' => 'Mock / CI Simulation Mode',
+    'unreachable_or_failed' => 'Configured but Unreachable: ' . ($mkProbe['detail'] ?? 'Connection failed'),
+    default => 'Not Configured (Queue-Only / BLOCKED_EXTERNAL)',
+};
+$oltAdapter = new \MkNet\Network\UnconfiguredOltAdapter();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_verify()) {
@@ -68,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'retry_mk_queue') {
             $qId = filter_var($_POST['queue_id'] ?? null, FILTER_VALIDATE_INT);
             if ($qId) {
-                $pdo->prepare("UPDATE provisioning_queue SET status = 'pending', next_retry_at = NOW() WHERE id = ? AND status IN ('failed', 'retrying')")->execute([$qId]);
+                $pdo->prepare("UPDATE provisioning_queue SET status = 'pending', updated_at = NOW() WHERE id = ? AND status IN ('failed', 'processing')")->execute([$qId]);
                 $message = "MikroTik queue item #{$qId} scheduled for retry.";
             }
         }
@@ -114,9 +121,12 @@ include __DIR__ . '/header.php';
     <div class="card" style="border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.12);color:#fca5a5;margin-bottom:16px;"><?= h($error) ?></div>
   <?php endif; ?>
 
-  <!-- Interactive Live Network Topology Map -->
+  <!-- Manual Topology Inventory Diagram (Distinct from Live OLT Poller) -->
   <div class="card" style="margin-bottom:18px;">
-    <h3 style="margin-top:0;">🗺️ Live Network Topology Diagram (Core RouterOS → OLT → PON → Subscriber)</h3>
+    <h3 style="margin-top:0;">🗺️ Manual Network Topology Inventory (Operator-Entered)</h3>
+    <p style="margin:0 0 12px;color:#fbbf24;font-size:0.84rem;">
+      Note: OLT &amp; PON optical values below are manual inventory entries until a live vendor OLT SNMP/API adapter is connected (No live device connection).
+    </p>
     <div style="padding:18px;border-radius:12px;background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.2);overflow-x:auto;">
       <div style="display:flex;flex-direction:column;align-items:center;gap:18px;min-width:560px;">
         <div style="padding:10px 20px;border-radius:10px;background:rgba(56,189,248,0.16);border:2px solid #38bdf8;font-weight:800;text-align:center;">

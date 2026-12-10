@@ -1,4 +1,4 @@
-"""Strict 30-suite regression runner for MK Net ISP source repository."""
+"""Strict 31-suite regression runner for MK Net ISP source repository."""
 import argparse
 import json
 import os

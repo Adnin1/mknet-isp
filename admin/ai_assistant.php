@@ -39,9 +39,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$churnList = $opsAi->getChurnRiskSubscribers(15);
+$churnReport = $opsAi->getChurnRiskReport(25);
+$churnList = $churnReport['items'];
 $revenueAlerts = $opsAi->getRevenueDropAlerts();
 $opsSnapshot = $opsAi->getOperationsSnapshot();
+$allQueryErrors = array_values(array_unique(array_merge(
+    $churnReport['errors'] ?? [],
+    $revenueAlerts['errors'] ?? [],
+    $opsSnapshot['errors'] ?? []
+)));
 
 include __DIR__ . '/header.php';
 ?>
@@ -66,29 +72,39 @@ include __DIR__ . '/header.php';
     </div>
   <?php endif; ?>
 
+  <?php if (!empty($allQueryErrors)): ?>
+    <div class="card" style="border-color:rgba(245,158,11,0.55);background:rgba(245,158,11,0.12);color:#fde68a;margin-bottom:16px;">
+      <strong>Diagnostic Notice (Partial Query Failure):</strong> Some telemetry queries failed (<?= h(implode(', ', $allQueryErrors)) ?>). Unavailable metrics are not reported as zero.
+    </div>
+  <?php endif; ?>
+
   <!-- Top KPI Grid -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:20px;">
     <div class="card" style="margin:0;">
       <div style="color:#94a3b8;font-size:0.8rem;text-transform:uppercase;">30d Paid Revenue</div>
-      <div style="font-size:1.55rem;font-weight:800;color:#34d399;margin:6px 0;">BDT <?= number_format((float)$revenueAlerts['current_30d_bdt'], 0) ?></div>
-      <div style="font-size:0.82rem;color:<?= $revenueAlerts['delta_pct'] < 0 ? '#f87171' : '#94a3b8' ?>;">
-        vs prior 30d: <?= $revenueAlerts['delta_pct'] >= 0 ? '+' : '' ?><?= h((string)$revenueAlerts['delta_pct']) ?>%
+      <div style="font-size:1.55rem;font-weight:800;color:#34d399;margin:6px 0;">
+        <?= $revenueAlerts['current_30d_bdt'] !== null ? ('BDT ' . number_format((float)$revenueAlerts['current_30d_bdt'], 0)) : 'UNAVAILABLE' ?>
+      </div>
+      <div style="font-size:0.82rem;color:<?= ($revenueAlerts['delta_pct'] !== null && $revenueAlerts['delta_pct'] < 0) ? '#f87171' : '#94a3b8' ?>;">
+        vs prior 30d: <?= $revenueAlerts['delta_pct'] !== null ? (($revenueAlerts['delta_pct'] >= 0 ? '+' : '') . h((string)$revenueAlerts['delta_pct']) . '%') : 'No prior baseline' ?>
       </div>
     </div>
     <div class="card" style="margin:0;">
       <div style="color:#94a3b8;font-size:0.8rem;text-transform:uppercase;">Unpaid Leakage</div>
-      <div style="font-size:1.55rem;font-weight:800;color:#fbbf24;margin:6px 0;">BDT <?= number_format((float)$revenueAlerts['unpaid_total_bdt'], 0) ?></div>
-      <div style="font-size:0.82rem;color:#94a3b8;"><?= (int)$revenueAlerts['unpaid_count'] ?> unpaid/overdue invoices</div>
+      <div style="font-size:1.55rem;font-weight:800;color:#fbbf24;margin:6px 0;">
+        <?= $revenueAlerts['unpaid_total_bdt'] !== null ? ('BDT ' . number_format((float)$revenueAlerts['unpaid_total_bdt'], 0)) : 'UNAVAILABLE' ?>
+      </div>
+      <div style="font-size:0.82rem;color:#94a3b8;"><?= $revenueAlerts['unpaid_count'] !== null ? ((int)$revenueAlerts['unpaid_count'] . ' unpaid/overdue invoices') : 'Query failed' ?></div>
     </div>
     <div class="card" style="margin:0;">
       <div style="color:#94a3b8;font-size:0.8rem;text-transform:uppercase;">7-Day Renewal Risk</div>
-      <div style="font-size:1.55rem;font-weight:800;color:#f472b6;margin:6px 0;"><?= (int)$revenueAlerts['expiring_7d_count'] ?> Users</div>
-      <div style="font-size:0.82rem;color:#94a3b8;">Est. BDT <?= number_format((float)$revenueAlerts['expiring_7d_bdt'], 0) ?> at risk</div>
+      <div style="font-size:1.55rem;font-weight:800;color:#f472b6;margin:6px 0;"><?= $revenueAlerts['expiring_7d_count'] !== null ? ((int)$revenueAlerts['expiring_7d_count'] . ' Users') : 'UNAVAILABLE' ?></div>
+      <div style="font-size:0.82rem;color:#94a3b8;">Est. <?= $revenueAlerts['expiring_7d_bdt'] !== null ? ('BDT ' . number_format((float)$revenueAlerts['expiring_7d_bdt'], 0)) : 'N/A' ?> at risk</div>
     </div>
     <div class="card" style="margin:0;">
-      <div style="color:#94a3b8;font-size:0.8rem;text-transform:uppercase;">High Churn Flagged</div>
-      <div style="font-size:1.55rem;font-weight:800;color:#f87171;margin:6px 0;"><?= count($churnList) ?></div>
-      <div style="font-size:0.82rem;color:#94a3b8;">Open Tickets: <?= (int)$opsSnapshot['open_tickets'] ?> | LOS Links: <?= (int)$opsSnapshot['olt_los_links'] ?></div>
+      <div style="color:#94a3b8;font-size:0.8rem;text-transform:uppercase;">Rule-Based Churn Flagged</div>
+      <div style="font-size:1.55rem;font-weight:800;color:#f87171;margin:6px 0;"><?= count($churnList) ?> / <?= (int)$churnReport['total_evaluated'] ?></div>
+      <div style="font-size:0.82rem;color:#94a3b8;">Open Tickets: <?= $opsSnapshot['open_tickets'] ?? 'N/A' ?> | Usage Collector: <?= $churnReport['usage_collector_active'] ? 'Active' : 'Not Connected' ?></div>
     </div>
   </div>
 

@@ -403,7 +403,7 @@ jobs:
 
 
   full-30-suite-ci:
-    name: Full 30-Suite Runner (MariaDB 11.8 LTS + PHP 8.4)
+    name: Full 31-Suite Runner (MariaDB 11.8 LTS + PHP 8.4)
     runs-on: ubuntu-latest
     needs: php-lint-and-secret-scan
     services:
@@ -440,7 +440,7 @@ jobs:
           php --ri intl
           php -r '$p = new PDO("mysql:host=127.0.0.1;dbname=mknet;charset=utf8mb4", "root", ""); echo "MARIADB_VERSION=" . $p->query("SELECT VERSION()")->fetchColumn() . "\n";'
 
-      - name: Run 12 Runner Self-Tests & Full 30-Suite Matrix
+      - name: Run 12 Runner Self-Tests & Full 31-Suite Matrix
         run: |
           python3 scripts/run_all_suites.py --self-test
           python3 scripts/run_all_suites.py

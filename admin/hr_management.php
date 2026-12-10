@@ -5,10 +5,10 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/lib/AdminAuth.php';
 
 $currentAdmin = AdminAuth::requireAdmin($pdo);
-$adminRole = strtolower((string)($currentAdmin['role'] ?? 'admin'));
-if (!in_array($adminRole, ['superadmin', 'super_admin', 'admin', 'hr'], true)) {
+$adminRole = strtolower((string)($currentAdmin['role'] ?? 'support'));
+if (!in_array($adminRole, ['superadmin', 'admin'], true)) {
     http_response_code(403);
-    die('Access Denied: HR Management requires admin or superadmin privileges.');
+    die('Access Denied: HR & Payroll management is restricted to superadmin and admin roles.');
 }
 
 $message = '';
@@ -50,11 +50,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $empId = filter_var($_POST['employee_id'] ?? null, FILTER_VALIDATE_INT);
             $month = trim((string)($_POST['pay_month'] ?? date('Y-m')));
             $amount = max(0, (float)($_POST['amount_bdt'] ?? 0));
+            $disbRef = trim((string)($_POST['disbursement_ref'] ?? ''));
             $note = trim((string)($_POST['note'] ?? 'Monthly salary'));
             if ($empId && $amount > 0) {
-                $pdo->prepare("INSERT INTO hr_payroll_logs (employee_id, pay_month, amount_bdt, status, note) VALUES (?, ?, ?, 'paid', ?)")
-                    ->execute([$empId, $month, $amount, $note]);
-                $message = "Payroll of BDT " . number_format($amount, 0) . " recorded for {$month}.";
+                $dupChk = $pdo->prepare("SELECT id FROM hr_payroll_logs WHERE employee_id = ? AND pay_month = ? LIMIT 1");
+                $dupChk->execute([$empId, $month]);
+                if ($dupChk->fetch()) {
+                    $error = "Payroll entry for employee #{$empId} in {$month} already exists (duplicate prevented).";
+                } else {
+                    $payStatus = $disbRef !== '' ? 'paid' : 'pending';
+                    $fullNote = $disbRef !== '' ? ($note . ' [Ref: ' . $disbRef . ']') : ($note . ' [Recorded - Pending Disbursement Ref]');
+                    $pdo->prepare("INSERT INTO hr_payroll_logs (employee_id, pay_month, amount_bdt, status, note) VALUES (?, ?, ?, ?, ?)")
+                        ->execute([$empId, $month, $amount, $payStatus, $fullNote]);
+                    $message = $disbRef !== ''
+                        ? ("Payroll of BDT " . number_format($amount, 0) . " recorded as PAID (Ref: {$disbRef}).")
+                        : ("Payroll of BDT " . number_format($amount, 0) . " recorded as PENDING (no disbursement reference provided).");
+                }
             }
         }
     }

@@ -111,82 +111,184 @@ class MikrotikProvisioningService {
     }
 
     /**
-     * Process a single queued item or process by ID.
+     * Read-only RouterOS connectivity probe (never sends credentials over plain HTTP in production).
+     *
+     * @return array<string, mixed>
+     */
+    public function probeStatus(): array {
+        if ($this->isMock) {
+            return ['state' => 'mock_mode', 'reachable' => true, 'detail' => 'Deterministic mock driver active', 'checked_at' => gmdate('Y-m-d\TH:i:s\Z')];
+        }
+        $envHost = (string)(getenv('MIKROTIK_HOST') ?: '');
+        if ($envHost === '' && $this->host === '192.168.88.1') {
+            return ['state' => 'not_configured', 'reachable' => false, 'detail' => 'MIKROTIK_HOST is not configured', 'checked_at' => gmdate('Y-m-d\TH:i:s\Z')];
+        }
+        if ($this->password === '') {
+            return ['state' => 'not_configured', 'reachable' => false, 'detail' => 'MIKROTIK_PASS is not configured', 'checked_at' => gmdate('Y-m-d\TH:i:s\Z')];
+        }
+        try {
+            $res = $this->sendRestRequest('GET', '/rest/system/resource');
+            return [
+                'state' => 'reachable_ok',
+                'reachable' => true,
+                'board_name' => (string)($res['board-name'] ?? 'RouterOS'),
+                'version' => (string)($res['version'] ?? ''),
+                'uptime' => (string)($res['uptime'] ?? ''),
+                'checked_at' => gmdate('Y-m-d\TH:i:s\Z'),
+            ];
+        } catch (Throwable $e) {
+            $safeMsg = preg_replace('/' . preg_quote($this->password, '/') . '/', '[REDACTED]', $e->getMessage());
+            return ['state' => 'unreachable_or_failed', 'reachable' => false, 'detail' => (string)$safeMsg, 'checked_at' => gmdate('Y-m-d\TH:i:s\Z')];
+        }
+    }
+
+    /**
+     * Process a single queued item or process by ID inside an explicit transaction.
      */
     public function processQueueItem(int $queueId): array {
-        $stmt = $this->pdo->prepare("SELECT * FROM provisioning_queue WHERE id = ? FOR UPDATE");
-        $stmt->execute([$queueId]);
-        $item = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$item) {
-            return ['status' => 'error', 'message' => 'Queue item not found'];
+        $ownsTx = !$this->pdo->inTransaction();
+        if ($ownsTx) {
+            $this->pdo->beginTransaction();
         }
-
-        if ($item['status'] === 'completed') {
-            return ['status' => 'success', 'message' => 'Already completed', 'item' => $item];
-        }
-
-        // Mark processing
-        $upd = $this->pdo->prepare("UPDATE provisioning_queue SET status = 'processing', attempts = attempts + 1 WHERE id = ?");
-        $upd->execute([$queueId]);
-
-        $params = json_decode($item['parameters_json'] ?? '{}', true) ?: [];
-        $action = $item['action'];
-        $result = null;
-        $error = null;
-
         try {
-            switch ($action) {
-                case 'create_subscriber':
-                    $result = $this->executeCreateSubscriber($params);
-                    break;
-                case 'suspend_subscriber':
-                    $result = $this->executeSuspendSubscriber($params);
-                    break;
-                case 'restore_subscriber':
-                    $result = $this->executeRestoreSubscriber($params);
-                    break;
-                case 'update_profile':
-                    $result = $this->executeUpdateProfile($params);
-                    break;
-                case 'disconnect_session':
-                    $result = $this->executeDisconnectSession($params);
-                    break;
-                case 'sync_usage':
-                    $result = $this->executeSyncUsage($params);
-                    break;
-                default:
-                    throw new RuntimeException("Unsupported execution action: {$action}");
+            $stmt = $this->pdo->prepare("SELECT * FROM provisioning_queue WHERE id = ? FOR UPDATE");
+            $stmt->execute([$queueId]);
+            $item = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$item) {
+                if ($ownsTx && $this->pdo->inTransaction()) $this->pdo->rollBack();
+                return ['status' => 'error', 'message' => 'Queue item not found'];
             }
 
-            // Mark completed
-            $finish = $this->pdo->prepare("UPDATE provisioning_queue SET status = 'completed', executed_at = NOW(), last_error = NULL WHERE id = ?");
-            $finish->execute([$queueId]);
+            if ($item['status'] === 'completed') {
+                if ($ownsTx && $this->pdo->inTransaction()) $this->pdo->commit();
+                return ['status' => 'success', 'message' => 'Already completed', 'item' => $item];
+            }
 
-            $this->logAudit($item['user_id'], 'provisioning_completed', "Successfully executed {$action} for customer {$item['customer_id']}");
+            // Mark processing
+            $upd = $this->pdo->prepare("UPDATE provisioning_queue SET status = 'processing', attempts = attempts + 1, updated_at = NOW() WHERE id = ?");
+            $upd->execute([$queueId]);
 
+            $params = json_decode($item['parameters_json'] ?? '{}', true) ?: [];
+            $serviceType = strtolower(trim((string)($item['service_type'] ?? 'pppoe')));
+            $action = $item['action'];
+
+            if (empty($params['username'])) {
+                $params['username'] = (string)($params['hotspot_username'] ?? $item['customer_id'] ?? '');
+            }
+            if (empty($params['profile'])) {
+                $spd = max(1, (int)($params['speed_mbps'] ?? 20));
+                $params['profile'] = $serviceType === 'hotspot' ? "hotspot-{$spd}M" : "{$spd}M";
+            }
+
+            $result = null;
+            try {
+                if ($serviceType === 'hotspot') {
+                    $result = $this->dispatchHotspotAction($action, $params);
+                } else {
+                    $result = $this->dispatchPppoeAction($action, $params);
+                }
+
+                $finish = $this->pdo->prepare("UPDATE provisioning_queue SET status = 'completed', executed_at = NOW(), updated_at = NOW(), last_error = NULL WHERE id = ?");
+                $finish->execute([$queueId]);
+                $this->logAudit($item['user_id'], 'provisioning_completed', "Successfully executed {$action} ({$serviceType}) for customer {$item['customer_id']}");
+                if ($ownsTx && $this->pdo->inTransaction()) $this->pdo->commit();
+
+                return [
+                    'status' => 'success',
+                    'queue_id' => $queueId,
+                    'service_type' => $serviceType,
+                    'action' => $action,
+                    'result' => $result
+                ];
+            } catch (Throwable $e) {
+                $error = $e->getMessage();
+                $newStatus = ((int)$item['attempts'] + 1 >= (int)$item['max_attempts']) ? 'failed' : 'pending';
+                $fail = $this->pdo->prepare("UPDATE provisioning_queue SET status = ?, last_error = ?, updated_at = NOW() WHERE id = ?");
+                $fail->execute([$newStatus, $error, $queueId]);
+                $this->logAudit($item['user_id'], 'provisioning_failed', "Failed {$action} ({$serviceType}) for customer {$item['customer_id']}: {$error}");
+                if ($ownsTx && $this->pdo->inTransaction()) $this->pdo->commit();
+
+                return [
+                    'status' => 'error',
+                    'queue_id' => $queueId,
+                    'service_type' => $serviceType,
+                    'action' => $action,
+                    'error' => $error,
+                    'retry_scheduled' => ($newStatus === 'pending')
+                ];
+            }
+        } catch (Throwable $txEx) {
+            if ($ownsTx && $this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $txEx;
+        }
+    }
+
+    private function dispatchPppoeAction(string $action, array $params): array {
+        switch ($action) {
+            case 'create_subscriber':
+                return $this->executeCreateSubscriber($params);
+            case 'suspend_subscriber':
+                return $this->executeSuspendSubscriber($params);
+            case 'restore_subscriber':
+                return $this->executeRestoreSubscriber($params);
+            case 'update_profile':
+                return $this->executeUpdateProfile($params);
+            case 'disconnect_session':
+                return $this->executeDisconnectSession($params);
+            case 'sync_usage':
+                return $this->executeSyncUsage($params);
+            default:
+                throw new RuntimeException("Unsupported PPPoE execution action: {$action}");
+        }
+    }
+
+    private function dispatchHotspotAction(string $action, array $params): array {
+        $username = (string)($params['username'] ?? '');
+        $profile = (string)($params['profile'] ?? 'hotspot-default');
+        if ($username === '') {
+            throw new InvalidArgumentException("Username required for Hotspot {$action}");
+        }
+        if ($this->isMock) {
             return [
-                'status' => 'success',
-                'queue_id' => $queueId,
+                'driver' => 'mock_routeros_hotspot',
+                'service_type' => 'hotspot',
                 'action' => $action,
-                'result' => $result
+                'username' => $username,
+                'profile' => $profile,
+                'status' => 'ok'
             ];
-        } catch (Exception $e) {
-            $error = $e->getMessage();
-            $newStatus = ((int)$item['attempts'] + 1 >= (int)$item['max_attempts']) ? 'failed' : 'pending';
-
-            $fail = $this->pdo->prepare("UPDATE provisioning_queue SET status = ?, last_error = ? WHERE id = ?");
-            $fail->execute([$newStatus, $error, $queueId]);
-
-            $this->logAudit($item['user_id'], 'provisioning_failed', "Failed {$action} for customer {$item['customer_id']}: {$error}");
-
-            return [
-                'status' => 'error',
-                'queue_id' => $queueId,
-                'action' => $action,
-                'error' => $error,
-                'retry_scheduled' => ($newStatus === 'pending')
-            ];
+        }
+        switch ($action) {
+            case 'create_subscriber':
+                $credRef = (string)($params['credential_ref'] ?? '');
+                $password = (string)($params['password'] ?? '');
+                if ($password === '' && $credRef === '') {
+                    throw new InvalidArgumentException("Username and credential/password are required for Hotspot create_subscriber");
+                }
+                if ($password === '') {
+                    $password = hash_hmac('sha256', $username . '|' . $credRef, (string)(getenv('MIKROTIK_CRED_KEY') ?: 'mknet-local-ref'));
+                }
+                return $this->sendRestRequest('PUT', '/rest/ip/hotspot/user', [
+                    'name' => $username,
+                    'password' => $password,
+                    'profile' => $profile,
+                    'disabled' => 'false',
+                ]);
+            case 'suspend_subscriber':
+                return $this->sendRestRequest('PATCH', "/rest/ip/hotspot/user/{$username}", ['disabled' => 'true']);
+            case 'restore_subscriber':
+                return $this->sendRestRequest('PATCH', "/rest/ip/hotspot/user/{$username}", ['disabled' => 'false']);
+            case 'update_profile':
+                return $this->sendRestRequest('PATCH', "/rest/ip/hotspot/user/{$username}", ['profile' => $profile]);
+            case 'disconnect_session':
+                return $this->sendRestRequest('DELETE', "/rest/ip/hotspot/active/{$username}");
+            case 'sync_usage':
+                return $this->sendRestRequest('GET', "/rest/ip/hotspot/active?user={$username}");
+            default:
+                throw new RuntimeException("Unsupported Hotspot execution action: {$action}");
         }
     }
 
@@ -194,13 +296,17 @@ class MikrotikProvisioningService {
      * Create subscriber PPPoE secret on RouterOS.
      */
     private function executeCreateSubscriber(array $params): array {
-        $username = $params['username'] ?? '';
-        $password = $params['password'] ?? '';
-        $profile = $params['profile'] ?? 'default';
-        $comment = $params['comment'] ?? 'MK Net Subscriber';
+        $username = (string)($params['username'] ?? '');
+        $password = (string)($params['password'] ?? '');
+        $credRef = (string)($params['credential_ref'] ?? '');
+        $profile = (string)($params['profile'] ?? 'default');
+        $comment = (string)($params['comment'] ?? 'MK Net Subscriber');
 
-        if (empty($username) || empty($password)) {
-            throw new InvalidArgumentException("Username and password are required for create_subscriber");
+        if ($username === '' || ($password === '' && $credRef === '')) {
+            throw new InvalidArgumentException("Username and password or credential_ref are required for create_subscriber");
+        }
+        if ($password === '') {
+            $password = hash_hmac('sha256', $username . '|' . $credRef, (string)(getenv('MIKROTIK_CRED_KEY') ?: 'mknet-local-ref'));
         }
 
         if ($this->isMock) {
@@ -357,6 +463,10 @@ class MikrotikProvisioningService {
      * Low-level TLS REST API client for MikroTik RouterOS v7.
      */
     private function sendRestRequest(string $method, string $path, array $data = []): array {
+        $envName = strtolower((string)(defined('APP_ENV') ? APP_ENV : (getenv('APP_ENV') ?: 'production')));
+        if (!$this->useSsl && in_array($envName, ['production', 'prod', 'staging'], true)) {
+            throw new RuntimeException('MikroTik REST API requires HTTPS/TLS in production (plain HTTP prohibited).');
+        }
         $proto = $this->useSsl ? 'https' : 'http';
         $url = "{$proto}://{$this->host}:{$this->port}{$path}";
 
@@ -368,13 +478,9 @@ class MikrotikProvisioningService {
         curl_setopt($ch, CURLOPT_USERPWD, "{$this->username}:{$this->password}");
         curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json', 'Accept: application/json']);
 
-        // Strict TLS in production
         if ($this->useSsl) {
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-        } else {
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
         }
 
         if ($method === 'PUT') {

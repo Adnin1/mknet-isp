@@ -28,15 +28,24 @@ if($_SERVER['REQUEST_METHOD']=='POST' && isset($_POST['add'])){
         $message = "A user with that email already exists.";
       } else {
         $customerCode = 'MK-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8));
-        $stmt = $pdo->prepare("INSERT INTO users (customer_id, full_name, email, password, package_speed_mbps, referral_code) VALUES (?,?,?,?,?,?)");
-        $stmt->execute([$customerCode, $name, $email, $password, $speed, strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))]);
+        $stmt = $pdo->prepare("INSERT INTO users (customer_id, username, full_name, email, password, password_hash, package_speed_mbps, referral_code) VALUES (?,?,?,?,?,?,?,?)");
+        $stmt->execute([$customerCode, $customerCode, $name, $email, $password, $password, $speed, strtoupper(substr(bin2hex(random_bytes(4)), 0, 8))]);
         $newUserId = (int)$pdo->lastInsertId();
+        $provNote = 'PPPoE/Hotspot provisioning not queued.';
         try {
           require_once __DIR__ . '/../includes/lib/MikrotikProvisioningService.php';
           $mkSvc = new MikrotikProvisioningService($pdo);
-          $mkSvc->enqueueAction($customerCode, $newUserId, 'create_subscriber', ['speed_mbps' => $speed, 'email' => $email], 'adm_create_' . $newUserId . '_' . bin2hex(random_bytes(4)));
-        } catch (Throwable $eMkAdd) {}
-        $message = "User created successfully (PPPoE + paired Hotspot {$customerCode} auto-provisioned).";
+          $qRes = $mkSvc->enqueueAction($customerCode, $newUserId, 'create_subscriber', [
+            'username' => $customerCode,
+            'credential_ref' => 'user_id:' . $newUserId,
+            'profile' => $speed . 'M',
+            'speed_mbps' => $speed,
+          ], 'adm_create_' . $newUserId . '_' . bin2hex(random_bytes(4)));
+          $provNote = "PPPoE & paired Hotspot provisioning queued (Queue ID: " . ($qRes['queue_id'] ?? 'N/A') . ", awaiting RouterOS worker).";
+        } catch (Throwable $eMkAdd) {
+          $provNote = 'Provisioning enqueue failed: ' . $eMkAdd->getMessage();
+        }
+        $message = "User {$customerCode} created in database. {$provNote}";
       }
     }
   }
