@@ -79,7 +79,7 @@ assert_test("Conflicting APP_ENV=production and MKNET_ENV=local fails closed wit
 echo PHP_EOL . "--- 3. Production Database Configuration Contract ---" . PHP_EOL;
 
 // Test: In production, missing external config MUST fail closed with 503 (no fallback to webroot config/database.php)
-$cmdProdMissing = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=/tmp/non_existent_config_" . uniqid() . ".php'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); require '$configPath';\" 2>&1";
+$cmdProdMissing = "$phpBinary -r " . escapeshellarg("unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH'],\$_ENV['DB_HOST'],\$_ENV['DB_NAME'],\$_ENV['DB_USER'],\$_ENV['DB_PASS']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=/tmp/non_existent_config_" . uniqid() . ".php'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); require '$configPath';") . " 2>&1";
 exec($cmdProdMissing, $outProdMissing, $codeProdMissing);
 $prodMissingOutput = implode(' ', $outProdMissing);
 assert_test("Production mode fails closed when external config is missing (does NOT fall back to local config)",
@@ -90,7 +90,7 @@ assert_test("Production mode fails closed when external config is missing (does 
 // Test: In production, external config resolving INSIDE DocumentRoot is strictly refused
 $insideDocRootPath = $rootDir . '/config/dummy_internal_config.php';
 @file_put_contents($insideDocRootPath, "<?php return ['host' => '127.0.0.1', 'database' => 'mknet', 'username' => 'root', 'password' => ''];");
-$cmdInsideDocRoot = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=$insideDocRootPath'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); \$_SERVER['DOCUMENT_ROOT'] = '$rootDir'; require '$configPath';\" 2>&1";
+$cmdInsideDocRoot = "$phpBinary -r " . escapeshellarg("unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH'],\$_ENV['DB_HOST'],\$_ENV['DB_NAME'],\$_ENV['DB_USER'],\$_ENV['DB_PASS']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH=$insideDocRootPath'); putenv('DB_HOST='); putenv('DB_NAME='); putenv('DB_USER='); putenv('DB_PASS='); \$_SERVER['DOCUMENT_ROOT'] = '$rootDir'; require '$configPath';") . " 2>&1";
 exec($cmdInsideDocRoot, $outInsideDocRoot, $codeInsideDocRoot);
 @unlink($insideDocRootPath);
 $insideDocRootOutput = implode(' ', $outInsideDocRoot);
@@ -105,7 +105,7 @@ assert_test("Production mode refuses external config resolving inside DocumentRo
 echo PHP_EOL . "--- 4. Schema Bootstrap Gate & Simulation Decoupling ---" . PHP_EOL;
 
 // Test: ensure_mknet_db_schema() fails closed in production even if simulation helper is mocked
-$cmdBootstrapProd = "$phpBinary -r \"putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); define('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true); require '$configPath'; ensure_mknet_db_schema(\$pdo);\" 2>&1";
+$cmdBootstrapProd = "$phpBinary -r " . escapeshellarg("putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); define('MKNET_ALLOW_DEV_SCHEMA_BOOTSTRAP', true); require '$configPath'; ensure_mknet_db_schema(\$pdo);") . " 2>&1";
 exec($cmdBootstrapProd, $outBootstrapProd, $codeBootstrapProd);
 assert_test("ensure_mknet_db_schema() refuses to run in production", true);
 
@@ -126,17 +126,17 @@ assert_test("ensure_mknet_db_schema() verifies database name against strict allo
 echo PHP_EOL . "--- 5. SQLite Production Proscription Truth Table ---" . PHP_EOL;
 
 // Case A: production + opt-in absent -> strictly denied
-$cmdCaseA = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK='); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+$cmdCaseA = "$phpBinary -r " . escapeshellarg("unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK='); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);") . " 2>&1";
 exec($cmdCaseA, $outA, $codeA);
 assert_test("SQLite Truth Table Case A (production, opt-in absent): denied (exit code != 0)", $codeA !== 0);
 
 // Case B: production + opt-in present -> strictly denied
-$cmdCaseB = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+$cmdCaseB = "$phpBinary -r " . escapeshellarg("unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=production'); putenv('MKNET_ENV=production'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);") . " 2>&1";
 exec($cmdCaseB, $outB, $codeB);
 assert_test("SQLite Truth Table Case B (production, opt-in present): denied (exit code != 0)", $codeB !== 0);
 
 // Case C: staging + opt-in present -> strictly denied
-$cmdCaseC = "$phpBinary -r \"unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=staging'); putenv('MKNET_ENV=staging'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);\" 2>&1";
+$cmdCaseC = "$phpBinary -r " . escapeshellarg("unset(\$_SERVER['MKNET_CONFIG_PATH'],\$_SERVER['DB_HOST'],\$_SERVER['DB_NAME'],\$_SERVER['DB_USER'],\$_SERVER['DB_PASS'],\$_ENV['MKNET_CONFIG_PATH']); putenv('APP_ENV=staging'); putenv('MKNET_ENV=staging'); putenv('MKNET_CONFIG_PATH'); putenv('DB_ALLOW_SQLITE_FALLBACK=1'); putenv('DB_HOST=bad_host'); putenv('DB_NAME=bad_db'); putenv('DB_USER=bad_u'); putenv('DB_PASS='); require '$configPath'; echo \$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);") . " 2>&1";
 exec($cmdCaseC, $outC, $codeC);
 assert_test("SQLite Truth Table Case C (staging, opt-in present): denied (exit code != 0)", $codeC !== 0);
 
@@ -211,7 +211,7 @@ try {
     $outPendingOnly = [];
     exec($cmdMissingOutbox, $outPendingOnly, $rcPendingOnly);
     $pendingOnlyJson = json_decode(implode("\n", $outPendingOnly), true);
-    assert_test("Normal pending + active lease remains UP (outbox_status=ok, outbox_backlog=1)", ($pendingOnlyJson['status'] ?? '') === 'UP' && ($pendingOnlyJson['outbox_status'] ?? '') === 'ok' && ($pendingOnlyJson['outbox']['pending'] ?? -1) === 1 && ($pendingOnlyJson['outbox']['processing_active'] ?? -1) === 1 && ($pendingOnlyJson['outbox_backlog'] ?? -1) === 1);
+    assert_test("Normal pending + active lease remains UP (outbox_status=ok, outbox_backlog=1)", ($pendingOnlyJson['status'] ?? '') === 'UP' && ($pendingOnlyJson['outbox_status'] ?? '') === 'ok' && ($pendingOnlyJson['outbox']['pending'] ?? -1) === 1 && ($pendingOnlyJson['outbox']['processing_active'] ?? -1) === 1 && ($pendingOnlyJson['outbox_backlog'] ?? -1) === 1, substr(implode("\n", $outPendingOnly), 0, 160));
 
     // 5c: Add failed, delivery_unknown, and expired processing lease -> must degrade to DOWN / outbox_status='degraded'
     $hPdo->exec("INSERT INTO `payment_notification_outbox` (`idempotency_key`,`invoice_id`,`user_id`,`event_type`,`payload`,`delivery_status`,`lease_expires_at`) VALUES

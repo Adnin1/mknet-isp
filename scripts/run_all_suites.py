@@ -397,7 +397,19 @@ SetEnv MKNET_CONFIG_PATH "{cfg_fwd}"
         )
         aproc = subprocess.Popen([httpd_bin, "-f", str(httpd_conf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        aproc = subprocess.Popen([php_bin, "-S", f"127.0.0.1:{port}", "-t", str(repo)], env=local_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ci_router = work / "ci_router.php"
+        ci_router.write_text(
+            "<?php\n"
+            "$uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';\n"
+            "if (preg_match('#^/(\\.env|\\.htaccess|\\.git|config/|migrations/|storage/|includes/|scripts/)#i', $uri) || preg_match('#^/uploads/.*\\.php$#i', $uri)) {\n"
+            "    http_response_code(403);\n"
+            "    echo '403 Forbidden';\n"
+            "    return true;\n"
+            "}\n"
+            "return false;\n",
+            encoding="utf-8",
+        )
+        aproc = subprocess.Popen([php_bin, "-S", f"127.0.0.1:{port}", "-t", str(repo), str(ci_router)], env=local_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     for _ in range(25):
         time.sleep(0.2)
