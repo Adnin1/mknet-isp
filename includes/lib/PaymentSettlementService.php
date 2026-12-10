@@ -182,28 +182,46 @@ class PaymentSettlementService
      *   'message' => string
      * ]
      */
+    private static function rethrowIfTransactionLost(PDO $pdo, Throwable $e): void
+    {
+        if (!$pdo->inTransaction() || (string)$e->getCode() === '40001') {
+            throw $e;
+        }
+    }
+
     public static function settle(PDO $pdo, int $invoiceId, array $result, ?int $attemptId = null): array
     {
-        $ownsTx = false;
-        if (!$pdo->inTransaction()) {
-            $pdo->beginTransaction();
-            $ownsTx = true;
-        }
-        if (!$pdo->inTransaction()) {
-            throw new \LogicException("Cannot execute locking read without active transaction");
-        }
-        $queuedNotifications = [];
-        try {
-            // 1. Lock invoice row exclusively
-            $stmt = $pdo->prepare("SELECT * FROM invoices WHERE id=? FOR UPDATE");
-            $stmt->execute([$invoiceId]);
-            $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$invoice) {
-                if ($ownsTx && $pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                return ['status' => 'error', 'transitioned' => false, 'message' => 'Invoice not found.'];
+        $ownsTx = !$pdo->inTransaction();
+        $maxAttempts = $ownsTx ? 3 : 1;
+
+        for ($txAttempt = 1; $txAttempt <= $maxAttempts; $txAttempt++) {
+            if ($ownsTx && !$pdo->inTransaction()) {
+                $pdo->beginTransaction();
             }
+            if (!$pdo->inTransaction()) {
+                throw new \LogicException("Cannot execute locking read without active transaction");
+            }
+            $queuedNotifications = [];
+            try {
+                // 1. Lock invoice row exclusively
+                $stmt = $pdo->prepare("SELECT * FROM invoices WHERE id=? FOR UPDATE");
+                $stmt->execute([$invoiceId]);
+                $invoice = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (!$invoice) {
+                    if ($ownsTx && $pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    return ['status' => 'error', 'transitioned' => false, 'message' => 'Invoice not found.'];
+                }
+
+                // Deterministic lock order: invoices -> users (prevents concurrent settlement deadlocks on same subscriber)
+                if (!empty($invoice['user_id'])) {
+                    $uLock = $pdo->prepare("SELECT id FROM users WHERE id = ? FOR UPDATE");
+                    $uLock->execute([(int)$invoice['user_id']]);
+                    if ($uLock->fetchColumn() === false) {
+                        throw new RuntimeException('Failed to lock subscriber row for settlement.');
+                    }
+                }
 
             // Cancelled invoices cannot be paid
             if ($invoice['status'] === 'cancelled') {
@@ -302,9 +320,7 @@ class PaymentSettlementService
                         $insTxn = $pdo->prepare("INSERT INTO payment_transactions (invoice_id, user_id, gateway, {$colTxn}, amount, status, raw_response, created_at) VALUES (?, ?, ?, ?, ?, 'approved', ?, NOW())");
                         $insTxn->execute([$invoiceId, (int)($invoice['user_id'] ?? 0), $gwName, $gtwTxn, $paidAmt, $rawPayload]);
                     } catch (Throwable $eIgnored) {
-                        if (getenv('MKNET_TEST_MODE') === '1') {
-                            $txTraceErr = $eIgnored->getMessage();
-                        }
+                        self::rethrowIfTransactionLost($pdo, $eIgnored);
                     }
                 }
             } else {
@@ -603,8 +619,7 @@ class PaymentSettlementService
 
                     if ($hasExpiresCol) {
                         if (!$pdo->inTransaction()) {
-                            $extra = isset($txTraceErr) ? " [swallowed_err={$txTraceErr}]" : '';
-                            throw new RuntimeException('Cannot execute subscriber expiry update without active transaction' . $extra);
+                            throw new RuntimeException('Cannot execute subscriber expiry update without active transaction');
                         }
                         $days = (int)$meta['duration_days'];
                         $u = $pdo->prepare("SELECT package_expires_at FROM users WHERE id=? FOR UPDATE");
@@ -628,15 +643,6 @@ class PaymentSettlementService
 
                         $pdo->prepare("UPDATE users SET package_expires_at = ?, account_status='active' WHERE id=?")
                             ->execute([$newExpiry, $invoice['user_id']]);
-                        if (getenv('MKNET_TEST_MODE') === '1') {
-                            $rechargeDiag = [
-                                'in_tx' => $pdo->inTransaction(),
-                                'read_expiry' => $currentExpiry,
-                                'wrote_expiry' => $newExpiry,
-                                'days' => $days,
-                                'now_dhaka' => $now->format('Y-m-d H:i:s'),
-                            ];
-                        }
                         if (function_exists('app_log')) {
                             app_log('recharge', "User {$invoice['user_id']} recharged {$days} day(s), new expiry {$newExpiry}");
                         }
@@ -697,7 +703,10 @@ class PaymentSettlementService
                 }
             }
 
-            if ($ownsTx && $pdo->inTransaction()) {
+            if ($ownsTx) {
+                if (!$pdo->inTransaction()) {
+                    throw new RuntimeException('Settlement transaction lost before commit.');
+                }
                 $pdo->commit();
             }
 
@@ -714,7 +723,7 @@ class PaymentSettlementService
             }
 
             if ($transitioned) {
-                $ret = [
+                return [
                     'status' => 'settled',
                     'transitioned' => true,
                     'message' => 'Payment settled successfully.',
@@ -722,10 +731,6 @@ class PaymentSettlementService
                     'notifications_dispatched' => $notificationsDispatched,
                     'queued_notifications' => $remainingQueued
                 ];
-                if (isset($rechargeDiag)) {
-                    $ret['_diag'] = $rechargeDiag;
-                }
-                return $ret;
             }
             if (!empty($isDuplicateCapture)) {
                 return [
@@ -762,8 +767,14 @@ class PaymentSettlementService
             if ($ownsTx && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            if ($ownsTx && $txAttempt < $maxAttempts && (string)$e->getCode() === '40001') {
+                usleep(random_int(5000, 25000));
+                continue;
+            }
             throw $e;
         }
+        }
+        throw new RuntimeException('Payment settlement exhausted transaction retry attempts.');
     }
 
     /**

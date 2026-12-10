@@ -466,14 +466,35 @@ $wc1 = $raceCResults[0]['data'] ?? [];
 $wc2 = $raceCResults[1]['data'] ?? [];
 $stC1 = $wc1['result']['status'] ?? ($wc1['error'] ?? 'unknown');
 $stC2 = $wc2['result']['status'] ?? ($wc2['error'] ?? 'unknown');
-echo "    Worker 1: PID=" . ($wc1['worker_pid'] ?? 0) . ", ConnID=" . ($wc1['connection_id'] ?? 0) . " -> Status=$stC1 diag=" . json_encode($wc1['result']['_diag'] ?? null) . "\n";
-echo "    Worker 2: PID=" . ($wc2['worker_pid'] ?? 0) . ", ConnID=" . ($wc2['connection_id'] ?? 0) . " -> Status=$stC2 diag=" . json_encode($wc2['result']['_diag'] ?? null) . "\n";
+echo "    Worker 1: PID=" . ($wc1['worker_pid'] ?? 0) . ", ConnID=" . ($wc1['connection_id'] ?? 0) . " -> Status=$stC1\n";
+echo "    Worker 2: PID=" . ($wc2['worker_pid'] ?? 0) . ", ConnID=" . ($wc2['connection_id'] ?? 0) . " -> Status=$stC2\n";
 
 $finalExpiryC = (string)$pdo->query("SELECT package_expires_at FROM users WHERE id = $subId")->fetchColumn();
-// Base date was 2026-12-01. InvC1 added 30 days (-> 2026-12-31). InvC2 added 15 days (-> 2027-01-15).
+// Base date was +1 day. InvC1 added 30 days. InvC2 added 15 days.
 // Total addition must be exactly 45 days. If a lost-update occurred, it would be only 30 or 15 days!
 $expectedFinalExpiry = $exp946_45;
 assert_v946("Concurrent multi-invoice settlement accumulated without lost-update (30+15=45 days)", $finalExpiryC === $expectedFinalExpiry, "Expiry: $finalExpiryC == $expectedFinalExpiry");
+
+$invC1Status = (string)$pdo->query("SELECT status FROM invoices WHERE id = $invC1")->fetchColumn();
+$invC2Status = (string)$pdo->query("SELECT status FROM invoices WHERE id = $invC2")->fetchColumn();
+assert_v946("Both Scenario C invoices transitioned to paid", $invC1Status === 'paid' && $invC2Status === 'paid', "$invC1Status / $invC2Status");
+
+$replayC = PaymentSettlementService::settle($pdo, $invC1, ['success' => true, 'gateway_txn_id' => $workerCConfigs[0]['param2']]);
+$expiryAfterReplayC = (string)$pdo->query("SELECT package_expires_at FROM users WHERE id = $subId")->fetchColumn();
+assert_v946("Replaying Scenario C callback does not extend expiry beyond 45 days", ($replayC['status'] ?? '') === 'already_settled' && $expiryAfterReplayC === $expectedFinalExpiry, "Status=" . ($replayC['status'] ?? '') . " Expiry=$expiryAfterReplayC");
+
+// Fail-closed check: missing subscriber row must abort transaction rather than returning settled
+$pdo->prepare("INSERT INTO invoices (user_id, amount, status, duration_days, meta) VALUES (999999999, 500.00, 'pending', 30, ?)")
+    ->execute([json_encode(['type' => 'recharge', 'duration_days' => 30])]);
+$badSubInvId = (int)$pdo->lastInsertId();
+$badSubAborted = false;
+try {
+    PaymentSettlementService::settle($pdo, $badSubInvId, ['success' => true, 'gateway_txn_id' => 'TXN_BAD_SUB_' . bin2hex(random_bytes(3))]);
+} catch (Throwable $eBadSub) {
+    $badSubAborted = true;
+}
+$badSubInvStatus = (string)$pdo->query("SELECT status FROM invoices WHERE id = $badSubInvId")->fetchColumn();
+assert_v946("Missing subscriber lock fails closed and rolls back invoice", $badSubAborted && $badSubInvStatus === 'pending', "aborted=" . ($badSubAborted ? '1' : '0') . " status=$badSubInvStatus");
 
 // ----------------------------------------------------------------------------
 // Concurrency Race D: Duplicate Gateway Callback Storm

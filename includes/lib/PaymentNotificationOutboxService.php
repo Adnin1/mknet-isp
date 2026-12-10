@@ -70,6 +70,9 @@ class PaymentNotificationOutboxService
             $insertedId = (int)$pdo->lastInsertId();
             return $insertedId > 0 ? $insertedId : null;
         } catch (Throwable $e) {
+            if (!$pdo->inTransaction() || (string)$e->getCode() === '40001') {
+                throw $e;
+            }
             if (function_exists('app_log')) {
                 app_log('error', 'Outbox persist error: ' . $e->getMessage(), ['key' => $idempotencyKey]);
             }
