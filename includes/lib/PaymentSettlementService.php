@@ -301,7 +301,11 @@ class PaymentSettlementService
                     try {
                         $insTxn = $pdo->prepare("INSERT INTO payment_transactions (invoice_id, user_id, gateway, {$colTxn}, amount, status, raw_response, created_at) VALUES (?, ?, ?, ?, ?, 'approved', ?, NOW())");
                         $insTxn->execute([$invoiceId, (int)($invoice['user_id'] ?? 0), $gwName, $gtwTxn, $paidAmt, $rawPayload]);
-                    } catch (Throwable $eIgnored) {}
+                    } catch (Throwable $eIgnored) {
+                        if (getenv('MKNET_TEST_MODE') === '1') {
+                            $txTraceErr = $eIgnored->getMessage();
+                        }
+                    }
                 }
             } else {
                 // Failed callback:
@@ -599,7 +603,8 @@ class PaymentSettlementService
 
                     if ($hasExpiresCol) {
                         if (!$pdo->inTransaction()) {
-                            throw new RuntimeException('Cannot execute subscriber expiry update without active transaction');
+                            $extra = isset($txTraceErr) ? " [swallowed_err={$txTraceErr}]" : '';
+                            throw new RuntimeException('Cannot execute subscriber expiry update without active transaction' . $extra);
                         }
                         $days = (int)$meta['duration_days'];
                         $u = $pdo->prepare("SELECT package_expires_at FROM users WHERE id=? FOR UPDATE");
