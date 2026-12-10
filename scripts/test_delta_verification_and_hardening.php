@@ -246,15 +246,15 @@ try {
     try {
         $sessIdValid = 'mknetdiagvalid' . bin2hex(random_bytes(4));
         $outSessWrite = [];
-        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdValid'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outSessWrite, $rcSw1);
+        exec("$phpBinary -r " . escapeshellarg("ini_set('session.use_strict_mode', '0'); session_save_path('$sessDir'); session_id('$sessIdValid'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outSessWrite, $rcSw1);
         $outSessAuth = [];
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdValid'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdValid'; require '$healthPath';") . " 2>&1", $outSessAuth, $rcSa1);
         $sessAuthJson = json_decode(implode("\n", $outSessAuth), true);
-        assert_test("Valid superadmin session cookie authorizes ?readiness=1 diagnostics", in_array(($sessAuthJson['status'] ?? ''), ['UP', 'DOWN'], true) && isset($sessAuthJson['outbox']));
+        assert_test("Valid superadmin session cookie authorizes ?readiness=1 diagnostics", in_array(($sessAuthJson['status'] ?? ''), ['UP', 'DOWN'], true) && isset($sessAuthJson['outbox']), substr(implode("\n", $outSessAuth), 0, 160));
 
         $sessIdNoc = 'mknetdiagnoc' . bin2hex(random_bytes(4));
         $outNocWrite = [];
-        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdNoc'); session_start(); \$_SESSION['admin_id'] = 2; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outNocWrite, $rcSwNoc);
+        exec("$phpBinary -r " . escapeshellarg("ini_set('session.use_strict_mode', '0'); session_save_path('$sessDir'); session_id('$sessIdNoc'); session_start(); \$_SESSION['admin_id'] = 2; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outNocWrite, $rcSwNoc);
         $outSessNoc = [];
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdNoc'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdNoc'; require '$healthPath';") . " 2>&1", $outSessNoc, $rcSbNoc);
         $sessNocJson = json_decode(implode("\n", $outSessNoc), true);
@@ -262,7 +262,7 @@ try {
 
         $sessIdExp = 'mknetdiagexp' . bin2hex(random_bytes(4));
         $outExpWrite = [];
-        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdExp'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time() - 40000; \$_SESSION['admin_last_active'] = time() - 2000; \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outExpWrite, $rcSwExp);
+        exec("$phpBinary -r " . escapeshellarg("ini_set('session.use_strict_mode', '0'); session_save_path('$sessDir'); session_id('$sessIdExp'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time() - 40000; \$_SESSION['admin_last_active'] = time() - 2000; \$_SESSION['admin_pw_ver'] = '$admPwVer'; session_write_close();"), $outExpWrite, $rcSwExp);
         $outSessExp = [];
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdExp'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdExp'; require '$healthPath';") . " 2>&1", $outSessExp, $rcSbExp);
         $sessExpJson = json_decode(implode("\n", $outSessExp), true);
@@ -270,7 +270,7 @@ try {
 
         $sessIdBad = 'mknetdiagbad' . bin2hex(random_bytes(4));
         $outSessBadWrite = [];
-        exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdBad'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = 'stale_wrong_ver'; session_write_close();"), $outSessBadWrite, $rcSw2);
+        exec("$phpBinary -r " . escapeshellarg("ini_set('session.use_strict_mode', '0'); session_save_path('$sessDir'); session_id('$sessIdBad'); session_start(); \$_SESSION['admin_id'] = 1; \$_SESSION['admin_auth_at'] = time(); \$_SESSION['admin_last_active'] = time(); \$_SESSION['admin_pw_ver'] = 'stale_wrong_ver'; session_write_close();"), $outSessBadWrite, $rcSw2);
         $outSessBad = [];
         exec("$phpBinary -r " . escapeshellarg("session_save_path('$sessDir'); session_id('$sessIdBad'); putenv('MKNET_CONFIG_PATH='); unset(\$_ENV['MKNET_CONFIG_PATH'], \$_SERVER['MKNET_CONFIG_PATH']); putenv('MKNET_ENV=local'); putenv('APP_ENV=local'); putenv('DB_HOST={$hDbHost}'); putenv('DB_NAME={$dispHealthDb}'); putenv('DB_USER={$hDbUser}'); putenv('DB_PASS={$hDbPass}'); \$_GET['readiness'] = '1'; \$_COOKIE[session_name()] = '$sessIdBad'; require '$healthPath';") . " 2>&1", $outSessBad, $rcSb1);
         $sessBadJson = json_decode(implode("\n", $outSessBad), true);
