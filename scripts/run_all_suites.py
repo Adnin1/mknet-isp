@@ -14,6 +14,7 @@ import time
 EXPECTED_PRODUCT_TESTS = frozenset({
     "test_admin_credential_security_boundary.php",
     "test_admin_invoices_settlement.php",
+    "test_admin_operations_suite.php",
     "test_admin_package_crud_and_pricing.php",
     "test_argon2id_boundary.php",
     "test_base_url.php",
@@ -199,9 +200,9 @@ def run_self_tests() -> int:
     rc4, _ = evaluate_results(all_pass_records[:-1])
     assert rc4 == 1, "case4 failed"
 
-    # 5. One test appears twice (even if total == 30)
+    # 5. One test appears twice (even if total == len(EXPECTED_ALL_TESTS))
     dup_records = all_pass_records[:-1] + [dict(all_pass_records[0])]
-    assert len(dup_records) == 30
+    assert len(dup_records) == len(EXPECTED_ALL_TESTS)
     rc5, _ = evaluate_results(dup_records)
     assert rc5 == 1, "case5 failed"
 
