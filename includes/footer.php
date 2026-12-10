@@ -80,7 +80,7 @@
     <!-- Footer Bottom -->
     <div style="max-width: 1300px; margin: 40px auto 0; padding-top: 24px; border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; font-size: 0.88rem;">
       <p style="margin:0;">&copy; <?= date('Y') ?> <strong>MK Net ISP</strong>. All rights reserved. Engineered for maximum speed.</p>
-      <div style="display:flex; gap:16px;">
+      <div style="display:flex; gap:16px; flex-wrap:wrap; padding-right:84px;">
         <a href="<?= base_url('pages/terms.php') ?>" style="color:#94a3b8; text-decoration:none;">Terms & Conditions</a>
         <a href="<?= base_url('pages/privacy.php') ?>" style="color:#94a3b8; text-decoration:none;">Privacy Policy</a>
       </div>

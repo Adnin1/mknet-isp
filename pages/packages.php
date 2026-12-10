@@ -184,12 +184,12 @@ if ($isLoggedIn) {
 
       <!-- Real-Time Price Calculation Banner -->
       <div style="background: rgba(15,23,42,0.8); border: 1px solid rgba(99,102,241,0.3); border-radius: 14px; padding: 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 20px;">
-        <div>
-          <div style="color: #94a3b8; font-size: 0.88rem; margin-bottom: 4px;">
+        <div style="min-width: 0; max-width: 100%; flex: 1 1 260px;">
+          <div style="color: #94a3b8; font-size: 0.88rem; margin-bottom: 4px; overflow-wrap: anywhere;">
             Selected: <strong id="selectedPkgName" style="color: #fff;">Starter (20 Mbps)</strong>
             • Daily Pro-Rata Rate: <strong id="dailyRateDisplay" style="color: #34d399;">৳10.00 / day</strong>
           </div>
-          <div style="display: flex; align-items: baseline; gap: 8px;">
+          <div style="display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px;">
             <span style="color: #94a3b8; font-size: 0.95rem;">Total Payable:</span>
             <span id="calculatedPriceDisplay" style="font-size: 2.4rem; font-weight: 800; color: #10b981;">300.00</span>
             <span style="color: #34d399; font-weight: 700; font-size: 1.2rem;"> BDT</span>

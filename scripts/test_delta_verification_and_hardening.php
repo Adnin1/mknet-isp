@@ -191,6 +191,7 @@ try {
     $hAdminPdo = new PDO("mysql:host={$hDbHost}", $hDbUser, $hDbPass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $hAdminPdo->exec("CREATE DATABASE `{$dispHealthDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
     $hPdo = new PDO("mysql:host={$hDbHost};dbname={$dispHealthDb}", $hDbUser, $hDbPass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $hPdo->exec("SET time_zone = '+06:00'");
 
     // 5a: Missing payment_notification_outbox table must fail closed (status=DOWN, outbox_status=error, outbox_backlog=null)
     $outMissingOutbox = [];
